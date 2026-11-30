@@ -1111,7 +1111,7 @@ std::string OnnxStampRecognizer::fixDecimalDigitArtifacts(const std::string& raw
 
 pdm::shared::DocumentTypeCode OnnxStampRecognizer::extractTrailingDocCode(std::string& tail)
 {
-    trimInPlace(tail, " .,");
+    trimInPlace(tail, " .,-");
 
     for (const auto& [codeStr, codeEnum] : kTrailingDocCodes)
     {
@@ -1371,6 +1371,9 @@ bool OnnxStampRecognizer::isStopWord(const std::string& s)
             s.find("lата") != std::string::npos ||
             s.find("отg") != std::string::npos ||
             s.find("1в.с7Х") != std::string::npos ||
+            s.find("ота") != std::string::npos ||
+            s.find("ДчтгТ") != std::string::npos ||
+            s.find("ДатдІ") != std::string::npos ||
             s == "ит" || s == "ата" || s == "Аит" || s == "Лит" || s == "ао" || s == "оа")
         {
             return true;
