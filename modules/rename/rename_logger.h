@@ -34,35 +34,16 @@ namespace pdm::modules
 
     public:
         /**
-         * @brief Конструктор с открытием файла лога.
-         * @param path Путь к файлу лога в виде строки.
-         * @throws std::runtime_error Если файл не удалось создать или открыть.
-         */
-        explicit RenameLogger(const std::string& path)
-        {
-            open(path);
-        }
-
-        /**
          * @brief Конструктор с открытием файла лога (перегрузка для std::filesystem::path).
          * @param path Путь к файлу лога.
          * @throws std::runtime_error Если файл не удалось создать или открыть.
          */
         explicit RenameLogger(const std::filesystem::path& path)
-            : RenameLogger{ path.string() }
-        {}
-
-
-
-
-        /**
-         * @brief Открыть файл лога (перегрузка для std::filesystem::path).
-         * @param path Путь к файлу лога.
-         */
-        void open(const std::filesystem::path& path)
         {
-            open(path.string());
+            open(path);
         }
+
+
 
         /**
          * @brief Открыть файл лога.
@@ -73,13 +54,19 @@ namespace pdm::modules
          * @param path Путь к файлу лога.
          * @throws std::runtime_error Если не удалось создать файл.
          */
-        void open(const std::string& path)
+        void open(const std::filesystem::path& path)
         {
+            if(path.has_parent_path())
+            {
+                std::error_code ec;
+                std::filesystem::create_directories(path.parent_path(), ec);
+            }
+
             m_file.open(path, std::ios::out | std::ios::trunc);
 
             if(!m_file.is_open())
             {
-                throw std::runtime_error("RanameLogger: Error: cannot create log file: " + path);
+                throw std::runtime_error("RanameLogger: Error: cannot create log file: " + path.string());
             }
 
             m_file << kUtf8Bom;

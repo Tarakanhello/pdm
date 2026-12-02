@@ -16,7 +16,6 @@
 namespace constants
 {
 
-inline constexpr std::string_view kExcelFolderPath{ "C:/Users/TarakanovVV/Downloads/someTestFiles/" };
 inline constexpr std::string_view kScansFolderPath{ "C:/Users/TarakanovVV/Downloads/someTestFiles/scans" };
 
 }
@@ -37,7 +36,6 @@ int main()
     // 2. Готовим параметры для задачи
     pdm::shared::JobParams params;
     // Используем константы из модуля, чтобы не опечататься
-    params.set(pdm::modules::rename::keys::excelFolder, constants::kExcelFolderPath);
     params.set(pdm::modules::rename::keys::scansFolder, constants::kScansFolderPath);
 
     // 3. Просим ядро запустить модуль по его ID

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "files_from_folder.h"
+#include "path_utils.h"
 
 namespace pdm::modules
 {
@@ -68,7 +69,13 @@ void Rename::execute(const shared::JobParams& params)
         return;
     }
 
-    const auto& scansFolder{ params.get(rename::keys::scansFolder) };
+
+    const auto& scansFolder{ pdm::utilities::utf8ToPath(params.get(rename::keys::scansFolder)) };
+
+    bool debugStamp{ params.getOr<bool>(rename::keys::debugStamp, false) };
+    bool debugLines{ params.getOr<bool>(rename::keys::debugLines, false) };
+
+    m_recognizer->setDebugOutput(scansFolder, debugStamp, debugLines);
 
     try
     {
@@ -87,7 +94,7 @@ void Rename::execute(const shared::JobParams& params)
 
 
 
-std::vector<std::filesystem::path> Rename::getScansPathsFromFolder(std::filesystem::path folder)
+std::vector<std::filesystem::path> Rename::getScansPathsFromFolder(const std::filesystem::path& folder)
 {
     auto scanFiles{ utilities::getFilesFromFolder(folder, ".jpg", ".JPG", ".jpeg", ".JPEG") };
 

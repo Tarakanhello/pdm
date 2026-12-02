@@ -11,8 +11,9 @@
  */
 namespace pdm::modules::rename::keys
 {
-    inline constexpr std::string_view excelFolder = "excel_folder";     ///< Путь к файлу спецификации Excel.
-    inline constexpr std::string_view scansFolder = "scans_folder";     ///< Путь к папке с отсканированными файлами.
+    inline constexpr std::string_view scansFolder{ "scans_folder" };     ///< Путь к папке с отсканированными файлами.
+    inline constexpr std::string_view debugStamp{ "debugStamp" }; // bool
+    inline constexpr std::string_view debugLines{ "debugLines" }; // bool
 } // end namespace rename::keys
 
 #endif // RENAME_KEYS_H

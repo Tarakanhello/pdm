@@ -16,7 +16,8 @@ namespace pdm::composition
         case shared::ModuleId::Rename:
         {// Внедряем зависимость (QxlsxReader) в модуль Rename
             auto recognizer{ std::make_unique<infrastructure::OnnxStampRecognizer>(std::filesystem::path{"../../../../models"}) };
-            recognizer->setDebugOutputDir( {"C:/Users/TarakanovVV/Downloads/someTestFiles/scans/debug_stamps" });
+
+            //recognizer->setDebugOutputDir( {"C:/Users/TarakanovVV/Downloads/someTestFiles/scans/debug_stamps" });
 
             return std::make_unique<modules::Rename>(std::move(recognizer));
         }

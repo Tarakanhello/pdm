@@ -62,7 +62,7 @@ namespace pdm::modules
          * @return Отсортированный вектор путей к найденным изображениям.
          * @throws std::runtime_error Если в папке нет изображений.
          */
-        std::vector<std::filesystem::path> getScansPathsFromFolder(std::filesystem::path folder);
+        std::vector<std::filesystem::path> getScansPathsFromFolder(const std::filesystem::path& folder);
 
         // ===================================================================
         // ГРУППА 2: Основная логика переименования
