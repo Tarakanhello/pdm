@@ -11,7 +11,6 @@
 
 namespace pdm::utilities
 {
-
     /**
      * @brief Найти файлы с заданными расширениями в папке.
      *
@@ -63,7 +62,6 @@ namespace pdm::utilities
 
         return foundFiles;
     }
-
 } // end namespace pdm::utilities
 
 #endif // FILES_FROM_FOLDER_H

@@ -27,6 +27,28 @@ namespace pdm::shared
          */
         std::map<std::string, std::string, std::less<>> m_params;
 
+        template<typename T>
+        static T parseValue(const std::string& s, T fallback)
+        {
+            if constexpr (std::is_same_v<T, bool>)
+            {
+                return s == "true" || s == "1";
+            }
+            else if constexpr (std::is_same_v<T, int>)
+            {
+                try { return std::stoi(s); }
+                catch (...) { return fallback; }
+            }
+            else if constexpr (std::is_same_v<T, std::string>)
+            {
+                return s;
+            }
+            else
+            {
+                static_assert(sizeof(T) == 0, "JobParams: unsupported value type");
+            }
+        }
+
     public:
         /**
          * @brief Установить параметр.
@@ -63,6 +85,18 @@ namespace pdm::shared
         bool has(std::string_view key) const
         {
             return m_params.find(key) != m_params.end();
+        }
+
+        template<typename T>
+        T getOr(std::string_view key, T defaultValue) const
+        {
+            const auto it{ m_params.find(key) };
+            if(it == m_params.end())
+            {
+                return defaultValue;
+            }
+
+            return parseValue<T>(it->second, std::move(defaultValue));
         }
     };
 } // end namespace

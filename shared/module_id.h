@@ -64,7 +64,6 @@ namespace pdm::shared
     /**
      * @brief Массив всех доступных модулей.
      * @details Используется в Composition Root для автоматической регистрации.
-     * При добавлении нового модуля просто добавьте его в этот массив.
      */
     inline constexpr std::array<ModuleId, static_cast<size_t>
                                 (ModuleId::NumberOfElements)> kAllModuleIds{ ModuleId::Rename };
