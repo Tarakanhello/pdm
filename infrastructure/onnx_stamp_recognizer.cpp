@@ -20,6 +20,7 @@
 #include <clipper.hpp>
 
 #include "image.h"
+#include "path_utils.h"
 
 
 namespace pdm::infrastructure
@@ -28,6 +29,25 @@ namespace pdm::infrastructure
 namespace
 {
 
+bool writeMatAsImage(const cv::Mat& img, const std::filesystem::path& path)
+{
+    std::vector<uchar> buf;
+    const std::string ext{ pdm::utilities::pathToUtf8(path.extension()) };
+    if(!cv::imencode(ext, img, buf))
+    {
+        return false;
+    }
+
+    std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
+    if(!ofs)
+    {
+        return false;
+    }
+
+    ofs.write(reinterpret_cast<const char*>(buf.data()),
+              static_cast<std::streamsize>(buf.size()));
+    return static_cast<bool>(ofs);
+}
 
 
 
@@ -81,8 +101,16 @@ void saveStampDebugImage(const std::filesystem::path& debugDir,
     {
         cv::drawMarker(fullDebugVis, *corner, cv::Scalar(0, 200, 0), cv::MARKER_CROSS, 80, 6);
     }
-    const auto outPath{ debugDir / ("debug_full_" + imagePath.filename().string()) };
-    cv::imwrite(outPath.string(), fullDebugVis);
+
+    const auto outPath{ debugDir / pdm::utilities::utf8ToPath(
+                           "debug_full_" + pdm::utilities::pathToUtf8(imagePath.filename())) };
+
+    if(!writeMatAsImage(fullDebugVis, outPath))
+    {
+        shared::diagnostic::Logger::instance().error("saveStampDebugImage: cant write image\n");
+    }
+
+    // cv::imwrite(outPath.string(), fullDebugVis);
 }
 
 
@@ -411,15 +439,32 @@ static bool isMixedDigitLetterJunk(const std::string& s)
 } // namespace
 
 
-void OnnxStampRecognizer::setDebugOutputDir(const std::filesystem::path& debugDir)
+
+void OnnxStampRecognizer::setDebugOutput(const std::filesystem::path& baseDir,
+                                         bool saveStamp, bool saveLines)
 {
-    m_debugDir = debugDir;
-    if(!m_debugDir.empty())
+    m_debugStampDir.clear();
+    m_debugLinesDir.clear();
+
+    if(baseDir.empty())
     {
-        std::error_code ec{};
-        std::filesystem::create_directories(m_debugDir, ec);
+        return;
+    }
+
+    std::error_code ec{};
+    if(saveStamp)
+    {
+        m_debugStampDir = baseDir / "debug_stamp";
+        std::filesystem::create_directories(m_debugStampDir, ec);
+    }
+    if(saveLines)
+    {
+        m_debugLinesDir = baseDir / "debug_lines";
+        std::filesystem::create_directories(m_debugLinesDir, ec);
     }
 }
+
+
 
 std::optional<cv::Point> OnnxStampRecognizer::findStampBottomRightCorner(const cv::Mat& fullGray, [[maybe_unused]] const std::string& debugFilename)
 {
@@ -624,9 +669,9 @@ std::optional<cv::Point> OnnxStampRecognizer::findStampBottomRightCorner(const c
     }
     findStampCornerFallback(hSegs, vSegs, searchBottom, foundX, foundY);
 
-    /*
+
     // 6. Сохранение отладочного изображения с линиями и итоговым крестом
-    if(!m_debugDir.empty() && !debugFilename.empty())
+    if(!m_debugLinesDir.empty() && !debugFilename.empty())
     {
         cv::Mat linesVis{};
         cv::cvtColor(zone, linesVis, cv::COLOR_GRAY2BGR);
@@ -653,10 +698,15 @@ std::optional<cv::Point> OnnxStampRecognizer::findStampBottomRightCorner(const c
             cv::drawMarker(linesVis, cv::Point(*foundX, *foundY), cv::Scalar(0, 255, 0), cv::MARKER_CROSS, 40, 3);
         }
 
-        const auto outPath{ m_debugDir / ("debug_lines_" + debugFilename) };
-        cv::imwrite(outPath.string(), linesVis);
+        const auto outPath{ m_debugLinesDir / pdm::utilities::utf8ToPath("debug_lines_" + debugFilename) };
+
+        if (!writeMatAsImage(linesVis, outPath))
+        {
+            shared::diagnostic::Logger::instance().error(
+                "findStampBottomRightCorner: cant write debug_lines image\n");
+        }
     }
-*/
+
 
     if(!foundX.has_value() || !foundY.has_value())
     {
@@ -1590,8 +1640,11 @@ OnnxStampRecognizer::PreparedStamp OnnxStampRecognizer::prepareStampImage(const 
     cv::Mat bgrMat{};
     cv::cvtColor(processed, bgrMat, cv::COLOR_GRAY2BGR);
 
-    saveStampDebugImage(m_debugDir, imagePath, fullGray,
-                        cv::Rect(cropX, cropY, safeW, safeH), cornerOpt);
+    if(!m_debugStampDir.empty())
+    {
+        saveStampDebugImage(m_debugStampDir, imagePath, fullGray,
+                            cv::Rect(cropX, cropY, safeW, safeH), cornerOpt);
+    }
 
     return PreparedStamp{ std::move(bgrMat), cornerInCrop };
 }

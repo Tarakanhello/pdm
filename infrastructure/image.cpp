@@ -16,6 +16,7 @@
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
 
+#include "path_utils.h"
 
 
 namespace pdm::infrastructure
@@ -327,7 +328,7 @@ Image::Image(const std::filesystem::path& path)
     if(m_image.empty())
     {
         throw std::runtime_error(std::format("Image::Image(const std::filesystem::"
-                                             "path&): Cannot load {}", path.string()));
+                                             "path&): Cannot load {}", pdm::utilities::pathToUtf8(path)));
     }
 }
 
@@ -354,10 +355,11 @@ void Image::crop(int cropX, int cropY, int cropW, int cropH,
         {
             std::filesystem::create_directories(target);
         }
-
-        cropped.save(target / std::filesystem::path{ m_sourcePath.stem().string() +
-                                                  "_cropped" +
-                                                  m_sourcePath.extension().string() });
+        
+        std::filesystem::path outName{ m_sourcePath.stem() };
+        outName += "_cropped";
+        outName += m_sourcePath.extension();
+        cropped.save(target / outName);
     }
 }
 
@@ -414,7 +416,7 @@ void Image::loadFromPath(const std::filesystem::path& path)
     {
         throw std::runtime_error(std::format("Image::loadFromPath(const std::filesystem::"
                                              "path&): Cannot open file: {}",
-                                             path.string()));
+                                             pdm::utilities::pathToUtf8(path)));
     }
 
     // Читаем весь файл в буфер (для чтения EXIF и декодирования из памяти)
@@ -425,7 +427,7 @@ void Image::loadFromPath(const std::filesystem::path& path)
     {
         throw std::runtime_error(std::format("Image::loadFromPath(const std::filesystem::"
                                              "path&): Empty file: {}",
-                                             path.string()));
+                                             pdm::utilities::pathToUtf8(path)));
     }
 
     const ImageMetadata metadata{ parseImageMetadata(bytes) };
@@ -448,7 +450,7 @@ void Image::loadFromPath(const std::filesystem::path& path)
     {
         throw std::runtime_error(std::format("Image::loadFromPath(const std::filesystem::"
                                              "path&): Cannot decode image: {}",
-                                             path.string()));
+                                             pdm::utilities::pathToUtf8(path)));
     }
 
     // Копируем данные из сырого указателя в вектор (безопасное владение)
@@ -495,7 +497,7 @@ void Image::save(const std::filesystem::path& target) const
 
  void Image::saveToPath(const std::filesystem::path& target, int w, int h, int c, const std::vector<unsigned char>& imageInVec)
 {
-     std::string extension{ target.extension().string() };
+     std::string extension{ pdm::utilities::pathToUtf8(target.extension()) };
 
      std::transform(extension.begin(), extension.end(), extension.begin(),
                     [](const auto& ch)
@@ -540,7 +542,7 @@ void Image::save(const std::filesystem::path& target) const
          std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
          if (!out)
          {
-             throw std::runtime_error(std::format("Image::saveToPath: Cannot create file: {}", tmp.string()));
+             throw std::runtime_error(std::format("Image::saveToPath: Cannot create file: {}", pdm::utilities::pathToUtf8(tmp)));
          }
 
          out.write(reinterpret_cast<const char*>(encoded.data()),
@@ -550,7 +552,7 @@ void Image::save(const std::filesystem::path& target) const
          {
              std::error_code ec;
              std::filesystem::remove(tmp, ec);
-             throw std::runtime_error(std::format("Image::saveToPath: Cannot write file: {}", tmp.string()));
+             throw std::runtime_error(std::format("Image::saveToPath: Cannot write file: {}", pdm::utilities::pathToUtf8(tmp)));
          }
      }
 
@@ -560,7 +562,7 @@ void Image::save(const std::filesystem::path& target) const
      if(ec)
      {
          std::filesystem::remove(tmp, ec);
-         throw std::runtime_error(std::format("Image::saveToPath: Cannot replace file: {}", target.string()));
+         throw std::runtime_error(std::format("Image::saveToPath: Cannot replace file: {}", pdm::utilities::pathToUtf8(target)));
      }
 }
 

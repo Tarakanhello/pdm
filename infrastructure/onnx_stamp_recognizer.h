@@ -54,12 +54,13 @@ class OnnxStampRecognizer final : public shared::IStampRecognizer
 private:
     shared::diagnostic::Logger& m_logger{ shared::diagnostic::Logger::instance() };
 
-    cv::dnn::Net m_detNet;              ///< Нейросеть детектора текстовых областей (DBNet).
-    // cv::dnn::Net m_clsNet;           ///< Нейросеть классификатора ориентации текста.
-    cv::dnn::Net m_recNet;              ///< Нейросеть распознавания символов в текстовых строках (CRNN/SVTR).
-    std::vector<std::string> m_keys;    ///< Словарь символов для декодирования CTC-выхода модели.
-    bool m_initialized{ false };        ///< Флаг успешной загрузки моделей и словаря.
-    std::filesystem::path m_debugDir{}; ///< Путь к папке для сохранения отладочных кропов (если пуст — отладка выключена).
+    cv::dnn::Net m_detNet;                  ///< Нейросеть детектора текстовых областей (DBNet).
+    // cv::dnn::Net m_clsNet;               ///< Нейросеть классификатора ориентации текста.
+    cv::dnn::Net m_recNet;                  ///< Нейросеть распознавания символов в текстовых строках (CRNN/SVTR).
+    std::vector<std::string> m_keys;        ///< Словарь символов для декодирования CTC-выхода модели.
+    bool m_initialized{ false };            ///< Флаг успешной загрузки моделей и словаря.
+    std::filesystem::path m_debugStampDir{}; ///< Путь к папке для сохранения отладочных кропов (если пуст — отладка выключена).
+    std::filesystem::path m_debugLinesDir{}; ///< Путь к папке для сохранения отладочных кропов (если пуст — отладка выключена).
 
 public:
     /**
@@ -97,10 +98,12 @@ public:
     std::optional<shared::Document> recognize(const std::filesystem::path& imagePath) override;
 
     /**
-         * @brief Включает сохранение отладочных изображений с визуализацией найденной рамки штампа.
-         * @param debugDir Путь к каталогу для сохранения `.jpg` файлов (создаётся автоматически).
-         */
-    void setDebugOutputDir(const std::filesystem::path& debugDir);
+     * @brief Включает сохранение отладочных изображений с визуализацией найденной рамки штампа.
+     * @param debugDir Путь к каталогу для сохранения `.jpg` файлов (создаётся автоматически).
+     */
+    void setDebugOutput(const std::filesystem::path& baseDir,
+                        bool saveStamp = false,
+                        bool saveLines = false) override;
 
 private:
     /**

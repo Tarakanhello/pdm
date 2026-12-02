@@ -18,6 +18,7 @@ target_link_libraries(infrastructure PUBLIC
     stb
     stb_image_resize
     rapidocr
+    utilities
 )
 
 # Ускоряем сборку: предварительно компилируем тяжелые библиотеки

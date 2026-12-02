@@ -15,7 +15,7 @@ namespace pdm::infrastructure
 
         std::optional<shared::Document> recognize(const std::filesystem::path& imagePath) override
         {
-            auto filename{ imagePath.filename().string() };
+            const auto filename{ imagePath.filename() };
 
             if(filename == "data1.jpg")
             {
