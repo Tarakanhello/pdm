@@ -1,6 +1,7 @@
 #include <QApplication>
 
 #include <filesystem>
+#include <iostream>
 
 #include "build_core.h"
 #include "job_params.h"
@@ -19,16 +20,21 @@ int main(int argc, char* argv[])
 
     auto core{ pdm::composition::BuildCore() };
 
-    auto callback{ [&core](const std::filesystem::path& path, bool debugStamp, bool debugLines){
+    auto renameCallback{ [&core](const std::filesystem::path& path,
+                                          bool debugStamp,
+                                          bool debugLines,
+                                          const pdm::shared::JobContext& context){
         pdm::shared::JobParams params;
 
         params.set(pdm::modules::rename::keys::scansFolder, pdm::utilities::pathToUtf8(path));
         params.set(pdm::modules::rename::keys::debugStamp, debugStamp ? "true" : "false");
         params.set(pdm::modules::rename::keys::debugLines, debugLines ? "true" : "false");
-        core->runModule("rename", params);
+        core->runModule("rename", params, context);
     }};
 
-    pdm::desktopQt::RenameWindow renameWindow{ callback };
+
+
+    pdm::desktopQt::RenameWindow renameWindow{ renameCallback };
 
     renameWindow.show();
 

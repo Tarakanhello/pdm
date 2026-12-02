@@ -24,7 +24,9 @@ namespace pdm
         m_modules.emplace(id, std::move(module));
     }
 
-    void Core::runModule(std::string_view moduleName, const shared::JobParams& params)
+    void Core::runModule(std::string_view moduleName,
+                         const shared::JobParams& params,
+                         const shared::JobContext& context)
     {
         auto opId{ shared::ParseModuleId(moduleName) };
         if(!opId)
@@ -42,6 +44,6 @@ namespace pdm
 
         m_logger.info(std::format("[Core] Run module with ID: [{}].\n", shared::idToString(*opId)));
 
-        it->second->execute(params);
+        it->second->execute(params, context);
     }
 }

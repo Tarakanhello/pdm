@@ -32,7 +32,16 @@ namespace pdm::shared
         {
             if constexpr (std::is_same_v<T, bool>)
             {
-                return s == "true" || s == "1";
+                if(s == "true" || s == "1")
+                {
+                    return true;
+                }
+                if(s == "false" || s == "0")
+                {
+                    return false;
+                }
+
+                return fallback;
             }
             else if constexpr (std::is_same_v<T, int>)
             {

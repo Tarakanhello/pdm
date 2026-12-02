@@ -58,7 +58,7 @@ std::string Rename::buildNewName(const shared::Document& doc, const std::filesys
 
 
 
-void Rename::execute(const shared::JobParams& params)
+void Rename::execute(const shared::JobParams& params, const shared::JobContext& context)
 {
     m_logger.info("[RenameModule] Module runs and ready to work!\n");
 
@@ -81,7 +81,7 @@ void Rename::execute(const shared::JobParams& params)
     {
         auto scanFiles{ getScansPathsFromFolder(scansFolder) };
 
-        performRename(scanFiles, scansFolder);
+        performRename(scanFiles, scansFolder, context);
     }
     catch(const std::exception& e)
     {
@@ -106,7 +106,8 @@ std::vector<std::filesystem::path> Rename::getScansPathsFromFolder(const std::fi
 
 
 void Rename::performRename(const std::vector<std::filesystem::path>& scanFiles,
-                           const std::filesystem::path& scansFolder)
+                           const std::filesystem::path& scansFolder,
+                           const shared::JobContext& context)
 {
     auto logPath{ scansFolder /  "logs/rename_log.csv" };
     RenameLogger logger{ logPath };
@@ -116,10 +117,13 @@ void Rename::performRename(const std::vector<std::filesystem::path>& scanFiles,
     // 1. Проход 1: распознаём все сканы в папке
     std::vector<RecognizedFile> items{};
     items.reserve(scanFiles.size());
+    std::size_t totalFiles{ scanFiles.size() };
 
-    for(const auto& file : scanFiles)
+    for(std::size_t i{ 1 }; const auto& file : scanFiles)
     {
         items.push_back({ file, m_recognizer->recognize(file) });
+        context(i, totalFiles);
+        ++i;
     }
 
     // 2. Формируем группы листов по документам:

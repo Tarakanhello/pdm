@@ -1,10 +1,12 @@
 #include "rename_window.h"
 #include "diagnostic/logger.h"
+#include "job_params.h"
 
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QMessageBox>
 #include <QVBoxLayout>
+#include <qapplication.h>
 
 namespace pdm::desktopQt
 {
@@ -51,9 +53,22 @@ namespace pdm::desktopQt
 
         // 3. Нижний ряд: прогресс-бар (изначально скрыт)
         m_progressBar = new QProgressBar{ this };
-        m_progressBar->setRange(0, 100);
         m_progressBar->setValue(0);
+        m_progressBar->setFormat("%v файлов из %m (%p%");
+        m_progressBar->setTextVisible(true);
         m_progressBar->setVisible(false);
+        m_progressBar->setAlignment(Qt::AlignCenter);
+        m_progressBar->setStyleSheet(
+            "QProgressBar {"
+            "   border: 1px solid #bcbcbc;"
+            "   border-radius: 3px;"
+            "   text-align: center;"
+            "   background-color: #e6e6e6;"
+            "}"
+            "QProgressBar::chunk {"
+            "   background-color: #06b025;"
+            "}"
+            );
         mainLayout->addWidget(m_progressBar);
 
     #ifndef NDEBUG
@@ -92,8 +107,13 @@ namespace pdm::desktopQt
             pdm::shared::diagnostic::Logger::instance().error("RenameWindow::onRenameClicked(): empty callback m_renameCallback\n");
             return;
         }
+
+        m_progressBar->setRange(0, 100);
         m_progressBar->setValue(0);
+        m_progressBar->setFormat("Поиск файлов...");
+
         m_progressBar->setVisible(true);
+        QCoreApplication::processEvents();
 
         m_renameBtn->setEnabled(false);
         m_selectDirBtn->setEnabled(false);
@@ -105,9 +125,18 @@ namespace pdm::desktopQt
         debugStamp = m_debugStampCheck->isChecked();
         debugLines = m_debugLinesCheck->isChecked();
 #endif
+
+        shared::JobContext rename{[this](std::size_t current, std::size_t total){
+            m_progressBar->setFormat("%v файлов из %m (%p%)");
+            m_progressBar->setMaximum(total);
+            m_progressBar->setValue(current);
+            QApplication::processEvents(); // Принудительно перерисовываем окно
+        }};
+
         m_renameCallback(m_dirPathEdit->text().toStdWString(),
                          debugStamp,
-                         debugLines);
+                         debugLines,
+                         rename);
 
         QMessageBox::information(this, "Готово", "Переименование завершено");
 

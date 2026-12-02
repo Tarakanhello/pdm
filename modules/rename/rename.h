@@ -11,6 +11,8 @@
 #include <vector>
 
 #include "imodule.h"
+#include "job_context.h"
+#include "job_params.h"
 #include "istamp_recognizer.h"
 #include "module_id.h"
 #include "rename_logger.h"
@@ -78,7 +80,8 @@ namespace pdm::modules
          * @param scansFolder Папка со сканами (используется для сохранения лога).
          */
         void performRename(const std::vector<std::filesystem::path>& scanFiles,
-                           const std::filesystem::path& scansFolder);
+                           const std::filesystem::path& scansFolder,
+                           const shared::JobContext& context = {});
 
         /**
          * @brief Обработать один файл: распознать, сформировать имя и переименовать.
@@ -160,7 +163,8 @@ namespace pdm::modules
          * @brief Запустить процесс переименования (главный метод модуля).
          * @param params Параметры задачи (должны содержать ключ scansFolder).
          */
-        void execute(const shared::JobParams& params) override;
+        void execute(const shared::JobParams& params,
+                     const shared::JobContext& context = {}) override;
     };
 
 

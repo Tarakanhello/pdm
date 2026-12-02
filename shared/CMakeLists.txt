@@ -1,5 +1,6 @@
 add_library(shared STATIC
     diagnostic/logger.cpp
+    job_context.h
 )
 
 target_sources(shared PUBLIC
@@ -14,6 +15,7 @@ target_sources(shared PUBLIC
         diagnostic/logger_config.h
         diagnostic/logger.h
         module_id.h
+        job_context.h
         job_params.h
 )
 

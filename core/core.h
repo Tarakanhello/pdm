@@ -8,6 +8,7 @@
 #include <unordered_map>
 
 #include "imodule.h"
+#include "job_context.h"
 #include "job_params.h"
 
 #include "diagnostic/logger.h"
@@ -60,7 +61,9 @@ namespace pdm
          * @param moduleName Строковый идентификатор модуля (например, "rename").
          * @param params Набор параметров (JobParams), передаваемых модулю.
          */
-        void runModule(std::string_view moduleName, const shared::JobParams& params);
+        void runModule(std::string_view moduleName,
+                       const shared::JobParams& params,
+                       const shared::JobContext& context = {});
 
     };
 

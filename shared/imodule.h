@@ -3,6 +3,7 @@
 
 #include <string_view>
 
+#include "job_context.h"
 #include "job_params.h"
 #include "module_id.h"
 
@@ -47,7 +48,7 @@ namespace pdm::shared
          * @brief Главный метод запуска работы модуля.
          * @param params Набор входных параметров (пути к файлам, флаги и т.д.).
          */
-        virtual void execute(const JobParams& params) = 0;
+        virtual void execute(const JobParams& params, const JobContext& context = {}) = 0;
     };
 
 }

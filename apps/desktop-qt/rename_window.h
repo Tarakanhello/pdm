@@ -10,6 +10,8 @@
 #include <filesystem>
 #include <functional>
 
+#include "job_context.h"
+
 namespace pdm::desktopQt
 {
     class RenameWindow final : public QWidget
@@ -18,7 +20,8 @@ namespace pdm::desktopQt
     public:
         using RenameCallback = std::function<void(const std::filesystem::path& scansDir,
                                                   bool debugStamp,
-                                                  bool debugLines)>;
+                                                  bool debugLines,
+                                                  const shared::JobContext& context)>;
 
     private:
         QPushButton* m_selectDirBtn{ nullptr };
@@ -36,7 +39,7 @@ namespace pdm::desktopQt
         void onRenameClicked();
 
     public:
-        explicit RenameWindow(RenameCallback callback,
+        explicit RenameWindow(RenameCallback renameCallback,
                               QWidget* parent = nullptr);
     };
 } // end namespace pdm::desktopQt
