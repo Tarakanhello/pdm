@@ -16,8 +16,15 @@ namespace pdm::utilities
 
     inline std::filesystem::path utf8ToPath(std::string_view utf8Str)
     {
-        std::u8string_view u8View{ reinterpret_cast<const char8_t*>(utf8Str.data()), utf8Str.size() };
-        return std::filesystem::path{ u8View };
+        std::u8string u8str;
+        u8str.resize(utf8Str.size());
+
+        for(std::size_t i{ 0 }; i < utf8Str.size(); ++i)
+        {
+            u8str[i] = static_cast<char8_t>(static_cast<unsigned char>(utf8Str[i]));
+        }
+
+        return std::filesystem::path{ u8str };
     }
 
 } // end namespace pdm::utilities
