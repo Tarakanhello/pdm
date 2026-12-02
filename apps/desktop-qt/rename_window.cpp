@@ -1,13 +1,18 @@
-#include "main_window.h"
+#include "rename_window.h"
+#include "diagnostic/logger.h"
 
+#include <QFileDialog>
 #include <QHBoxLayout>
+#include <QMessageBox>
 #include <QVBoxLayout>
 
 namespace pdm::desktopQt
 {
 
-    MainWindow::MainWindow(QWidget* parent)
+    RenameWindow::RenameWindow(RenameWindow::RenameCallback callback,
+                               QWidget* parent)
         : QWidget{ parent }
+        , m_renameCallback{ std::move(callback) }
     {
         setWindowTitle("PDM - Переименование сканов");
         resize(550, 160);
@@ -18,6 +23,9 @@ namespace pdm::desktopQt
         // 1. Верхний ряд: кнопка слева + строка пути справа
         auto* topLayout{ new QHBoxLayout{} };
         m_selectDirBtn = new QPushButton{ "Выбрать папку", this };
+
+        connect(m_selectDirBtn, &QPushButton::clicked, this, &RenameWindow::onSelectFolderClicked);
+
         m_dirPathEdit = new QLineEdit{ this };
         m_dirPathEdit->setPlaceholderText("Путь к каталогу со сканами...");
         m_dirPathEdit->setReadOnly(true);
@@ -29,6 +37,9 @@ namespace pdm::desktopQt
         // 2. Средний ряд: кнопка "Переименовать" по центру
         auto* centerLayout{ new QHBoxLayout{} };
         m_renameBtn = new QPushButton{ "Переименовать", this };
+
+        connect(m_renameBtn, &QPushButton::clicked, this, &RenameWindow::onRenameClicked);
+
         m_renameBtn->setMinimumWidth(160);
         m_renameBtn->setMinimumHeight(32);
         m_renameBtn->setEnabled(false); // Неактивна, пока не выбрана папка
@@ -45,6 +56,64 @@ namespace pdm::desktopQt
         m_progressBar->setVisible(false);
         mainLayout->addWidget(m_progressBar);
 
+    #ifndef NDEBUG
+        auto* debugLayout{ new QHBoxLayout{} };
+        m_debugStampCheck = new QCheckBox{ "debug штампа", this };
+        m_debugLinesCheck = new QCheckBox{ "debug линий", this };
+
+        debugLayout->addStretch();
+        debugLayout->addWidget(m_debugStampCheck);
+        debugLayout->addWidget(m_debugLinesCheck);
+        debugLayout->addStretch();
+
+        mainLayout->addLayout(debugLayout);
+    #endif
         mainLayout->addStretch();
+    }
+
+
+
+
+    void RenameWindow::onSelectFolderClicked()
+    {
+        auto directory{ QFileDialog::getExistingDirectory(this, "Выберите папку со сканами", m_dirPathEdit->text()) };
+        if(!directory.isEmpty())
+        {
+            m_dirPathEdit->setText(directory);
+            m_renameBtn->setEnabled(true);
+        }
+    }
+
+
+    void RenameWindow::onRenameClicked()
+    {
+        if(!m_renameCallback)
+        {
+            pdm::shared::diagnostic::Logger::instance().error("RenameWindow::onRenameClicked(): empty callback m_renameCallback\n");
+            return;
+        }
+        m_progressBar->setValue(0);
+        m_progressBar->setVisible(true);
+
+        m_renameBtn->setEnabled(false);
+        m_selectDirBtn->setEnabled(false);
+
+        bool debugStamp{ false };
+        bool debugLines{ false };
+
+#ifndef NDEBUG
+        debugStamp = m_debugStampCheck->isChecked();
+        debugLines = m_debugLinesCheck->isChecked();
+#endif
+        m_renameCallback(m_dirPathEdit->text().toStdWString(),
+                         debugStamp,
+                         debugLines);
+
+        QMessageBox::information(this, "Готово", "Переименование завершено");
+
+        m_progressBar->setVisible(false);
+        m_progressBar->setValue(0);
+
+        m_selectDirBtn->setEnabled(true);
     }
 } // end namespace pdm::desktopQt
