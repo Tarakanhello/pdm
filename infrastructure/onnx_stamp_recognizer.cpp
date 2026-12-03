@@ -338,7 +338,7 @@ StampLineSegments extractStampLineSegments(const cv::Mat& zone, int searchRight,
     cv::Mat binary{};
     cv::adaptiveThreshold(denoised, binary, 255,
                           cv::ADAPTIVE_THRESH_GAUSSIAN_C,
-                          cv::THRESH_BINARY_INV, 25, 24);
+                          cv::THRESH_BINARY_INV, 25, 15);
 
     if(searchRight < zone.cols - 1)
     {
