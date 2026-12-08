@@ -6,14 +6,12 @@ add_library(composition STATIC
 )
 target_include_directories(composition PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
-target_link_libraries(composition PUBLIC
-    core
-    modules
-    shared
-    infrastructure
-)
-
-target_link_libraries(composition PRIVATE
-    infrastructure
+target_link_libraries(composition
+    PUBLIC
+        core
+        modules
+        shared
+    PRIVATE
+        infrastructure
 )
 

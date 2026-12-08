@@ -21,5 +21,5 @@ target_sources(shared PUBLIC
 
 target_include_directories(shared PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}
-    ${CMAKE_CURRENT_SOURCE_DIR}/diagnostics
+    ${CMAKE_CURRENT_SOURCE_DIR}/diagnostic
 )

@@ -1,13 +1,11 @@
 add_library(infrastructure STATIC
     qxlsx_reader.h
     mock_stamp_recognizer.h
-    image.h
-    image.cpp
-    onnx_stamp_recognizer.h
-    onnx_stamp_recognizer.cpp
     #vlm_stamp_recognizer.h
     #vlm_stamp_recognizer.cpp
 )
+
+add_subdirectory(stamp)
 
 target_include_directories(infrastructure PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
@@ -19,9 +17,5 @@ target_link_libraries(infrastructure PUBLIC
     stb_image_resize
     rapidocr
     utilities
-)
-
-# Ускоряем сборку: предварительно компилируем тяжелые библиотеки
-target_precompile_headers(infrastructure PRIVATE
-
+    stamp
 )

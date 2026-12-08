@@ -3,7 +3,7 @@
 #include <filesystem>
 #include <stdexcept>
 
-#include "onnx_stamp_recognizer.h"
+#include "stamp/onnx_stamp_recognizer.h"
 
 #include "rename.h"
 
