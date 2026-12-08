@@ -51,7 +51,7 @@ bool writeMatAsImage(const cv::Mat& img, const std::filesystem::path& path)
 
 
 
-cv::Mat loadGrayImage(const Image& img)
+cv::Mat loadGrayImage(const stamp::Image& img)
 {
     const int fullW{ img.width() };
     const int fullH{ img.height() };
@@ -145,7 +145,7 @@ std::vector<StampSegment> extractStampSegments(const cv::Mat& mask, bool horizon
     return segs;
 }
 
-[[maybe_unused]] std::optional<int> findStampEdgeByProfile(const std::vector<StampSegment>& segs,
+std::optional<int> findStampEdgeByProfile(const std::vector<StampSegment>& segs,
                                           int maxCoord,
                                           int minCoord,
                                           int minJump,
@@ -466,7 +466,7 @@ void OnnxStampRecognizer::setDebugOutput(const std::filesystem::path& baseDir,
 
 
 
-std::optional<cv::Point> OnnxStampRecognizer::findStampBottomRightCorner(const cv::Mat& fullGray, [[maybe_unused]] const std::string& debugFilename)
+std::optional<cv::Point> OnnxStampRecognizer::findStampBottomRightCorner(const cv::Mat& fullGray, const std::string& debugFilename)
 {
     if(fullGray.empty() || fullGray.type() != CV_8UC1)
     {
@@ -1560,7 +1560,7 @@ OnnxStampRecognizer::OnnxStampRecognizer(const std::filesystem::path& modelsDir)
  */
 OnnxStampRecognizer::PreparedStamp OnnxStampRecognizer::prepareStampImage(const std::filesystem::path& imagePath)
 {
-    Image image{ imagePath };
+    stamp::Image image{ imagePath };
     constexpr double kReferenceDpi{ 300.0 };
 
     const cv::Mat fullGray{ loadGrayImage(imagePath) };

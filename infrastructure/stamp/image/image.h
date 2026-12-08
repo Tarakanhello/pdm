@@ -8,7 +8,7 @@
 
 
 
-namespace pdm::infrastructure
+namespace pdm::infrastructure::stamp
 {
 
 /**

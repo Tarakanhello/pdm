@@ -19,7 +19,7 @@
 #include "path_utils.h"
 
 
-namespace pdm::infrastructure
+namespace pdm::infrastructure::stamp
 {
 
 namespace

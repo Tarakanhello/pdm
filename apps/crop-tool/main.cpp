@@ -58,7 +58,7 @@ int main(int argc, const char* argv[])
 
     for(const auto& file : imagesFiles)
     {
-        pdm::infrastructure::Image image{ file };
+        pdm::infrastructure::stamp::Image image{ file };
         int cropX{ image.width() - kOffsetX - kCropW };
         int cropY{ image.height() - kOffsetY - kCropH };
         image.crop(cropX, cropY, kCropW, kCropH, std::filesystem::path{ file.parent_path() / "cropped" });
