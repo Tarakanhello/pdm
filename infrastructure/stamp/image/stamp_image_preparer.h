@@ -24,13 +24,23 @@ private:
 
     double m_referenceDpi{ 300.0 };
     double m_cropExpansion{ 1.3 };
+
     // Геометрия вырезки области основной надписи (правый нижний угол чертежа)
     int m_offsetX{ 5 };
     int m_offsetY{ 5 };
     int m_cropW{ 1150 };
     int m_cropH{ 650 };
 
+    // Параметры адаптивного выравнивания контраста (CLAHE) для тусклых сканов
+    double m_claheClipLimit{ 2.0 };
+    int m_claheGridSize{ 8 };
+
     cv::Mat loadGrayImage(const Image& img) const;
+    void saveStampDebugImage(const std::filesystem::path& debugDir,
+                             const std::filesystem::path& imagePath,
+                             const cv::Mat& fullGray,
+                             const cv::Rect& cropRect,
+                             const std::optional<cv::Point>& corner);
 
 public:
     StampImagePreparer() = default;
@@ -40,7 +50,9 @@ public:
                                 int offsetX = 5,
                                 int offsetY = 5,
                                 int cropW = 1150,
-                                int cropH = 650)
+                                int cropH = 650,
+                                double claheClipLimit = 2.0,
+                                int claheGridSize = 8)
         : m_debugDir{ debugDir.empty() ? std::optional<std::filesystem::path>{ std::nullopt } : debugDir }
         , m_referenceDpi{ referenceDpi }
         , m_cropExpansion{ cropExpansion }
@@ -48,6 +60,8 @@ public:
         , m_offsetY{ offsetY }
         , m_cropW{ cropW }
         , m_cropH{ cropH }
+        , m_claheClipLimit{ claheClipLimit }
+        , m_claheGridSize{ claheGridSize }
     {}
 
     StampImagePreparer(const StampImagePreparer&) = delete;

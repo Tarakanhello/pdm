@@ -1,11 +1,13 @@
 #include "stamp_corner_detector.h"
+
+#include <format>
+
+#include "diagnostic/logger.h"
 #include "stamp_image_preparer.h"
 
-
-/*
 namespace pdm::infrastructure::stamp
 {
-*/
+
 /**
  * Подготовка исходного скана к дальнейшему анализу.
  * Порядок этапов: загрузка серого изображения -> поиск угла штампа ->
@@ -13,7 +15,6 @@ namespace pdm::infrastructure::stamp
  * нормализация размера -> улучшение контраста/сглаживание -> перевод в BGR.
  * Возвращаемый bottomRightCorner уже задан относительно bgrMat, а не полного скана.
  */
-/*
 StampImagePreparer::PreperedStamp
     StampImagePreparer::getStampImage(const std::filesystem::path& imagePath) const
 {
@@ -57,7 +58,7 @@ StampImagePreparer::PreperedStamp
     }
     else
     {
-        m_logger.warning(std::format("[OpenCV-DNN] Stamp frame corner not found, using fallback crop for: {}\n", imagePath.filename().string()));
+        shared::diagnostic::Logger::instance().warning(std::format("[OpenCV-DNN] Stamp frame corner not found, using fallback crop for: {}\n", imagePath.filename().string()));
     }
 
     const int safeW{ std::min(cropW, scanW - cropX) };
@@ -65,16 +66,16 @@ StampImagePreparer::PreperedStamp
     cv::Mat grayCrop{ fullGray(cv::Rect(cropX, cropY, safeW, safeH)).clone() };
 
     // Переводим координаты правого нижнего угла рамки из полного скана в нормализованный кроп (kCropW x kCropH)
-    const float normScaleX{ static_cast<float>(kCropW) / static_cast<float>(std::max(1, safeW)) };
-    const float normScaleY{ static_cast<float>(kCropH) / static_cast<float>(std::max(1, safeH)) };
+    const float normScaleX{ static_cast<float>(m_cropW) / static_cast<float>(std::max(1, safeW)) };
+    const float normScaleY{ static_cast<float>(m_cropH) / static_cast<float>(std::max(1, safeH)) };
     const cv::Point2f cornerInCrop{
-        std::clamp((rawCorner.x - cropX) * normScaleX, 0.0f, static_cast<float>(kCropW - 1)),
-        std::clamp((rawCorner.y - cropY) * normScaleY, 0.0f, static_cast<float>(kCropH - 1))
+        std::clamp((rawCorner.x - cropX) * normScaleX, 0.0f, static_cast<float>(m_cropW - 1)),
+        std::clamp((rawCorner.y - cropY) * normScaleY, 0.0f, static_cast<float>(m_cropH - 1))
     };
 
-    if(grayCrop.cols != kCropW || grayCrop.rows != kCropH)
+    if(grayCrop.cols != m_cropW || grayCrop.rows != m_cropH)
     {
-        cv::resize(grayCrop, grayCrop, cv::Size(kCropW, kCropH), 0.0, 0.0,
+        cv::resize(grayCrop, grayCrop, cv::Size(m_cropW, m_cropH), 0.0, 0.0,
                    (scaleX > 1.0 || scaleY > 1.0) ? cv::INTER_AREA : cv::INTER_CUBIC);
     }
 
@@ -88,16 +89,17 @@ StampImagePreparer::PreperedStamp
     }
     else
     {
-        cv::Ptr<cv::CLAHE> clahe{ cv::createCLAHE(kClaheClipLimit, cv::Size(kClaheGridSize, kClaheGridSize)) };
+        cv::Ptr<cv::CLAHE> clahe{ cv::createCLAHE(m_claheClipLimit,
+                                                  cv::Size(m_claheGridSize, m_claheGridSize)) };
         clahe->apply(grayCrop, processed);
     }
 
     cv::Mat bgrMat{};
     cv::cvtColor(processed, bgrMat, cv::COLOR_GRAY2BGR);
 
-    if(!m_debugStampDir.empty())
+    if(m_debugDir.has_value())
     {
-        saveStampDebugImage(m_debugStampDir, imagePath, fullGray,
+        saveStampDebugImage(*m_debugDir, imagePath, fullGray,
                             cv::Rect(cropX, cropY, safeW, safeH), cornerOpt);
     }
 
@@ -138,5 +140,39 @@ cv::Mat StampImagePreparer::loadGrayImage(const Image& img) const
     return fullGray;
 }
 
+
+
+
+void StampImagePreparer::saveStampDebugImage(const std::filesystem::path& debugDir,
+                                             const std::filesystem::path& imagePath,
+                                             const cv::Mat& fullGray,
+                                             const cv::Rect& cropRect,
+                                             const std::optional<cv::Point>& corner)
+{
+    if(debugDir.empty())
+    {
+        return;
+    }
+
+    cv::Mat fullDebugVis{};
+    cv::cvtColor(fullGray, fullDebugVis, cv::COLOR_GRAY2BGR);
+    cv::rectangle(fullDebugVis, cropRect, cv::Scalar(255, 0, 0), 3);
+    if(corner.has_value())
+    {
+        cv::drawMarker(fullDebugVis, *corner, cv::Scalar(0, 200, 0), cv::MARKER_CROSS, 80, 6);
+    }
+
+    const auto outPath{ debugDir / pdm::utilities::utf8ToPath(
+                           "debug_full_" + pdm::utilities::pathToUtf8(imagePath.filename())) };
+
+    if(!writeMatAsImage(fullDebugVis, outPath))
+    {
+        shared::diagnostic::Logger::instance().error("saveStampDebugImage: cant write image\n");
+    }
+
+    // cv::imwrite(outPath.string(), fullDebugVis);
+}
+
+
 } // end namespace pdm::infrastructure::stamp
-*/
+
