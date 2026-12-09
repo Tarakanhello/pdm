@@ -46,7 +46,7 @@ public:
      * @param path Путь к файлу изображения.
      * @throws std::runtime_error Если файл не найден, пуст или поврежден.
      */
-    Image(const std::filesystem::path& path);
+    explicit Image(const std::filesystem::path& path);
 
     /// @brief Получить ширину изображения.
     int width()     const noexcept { return m_width; }

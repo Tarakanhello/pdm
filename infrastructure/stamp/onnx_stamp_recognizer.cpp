@@ -1563,7 +1563,7 @@ OnnxStampRecognizer::PreparedStamp OnnxStampRecognizer::prepareStampImage(const 
     stamp::Image image{ imagePath };
     constexpr double kReferenceDpi{ 300.0 };
 
-    const cv::Mat fullGray{ loadGrayImage(imagePath) };
+    const cv::Mat fullGray{ loadGrayImage(image) };
     if(fullGray.empty())
     {
         return {};
