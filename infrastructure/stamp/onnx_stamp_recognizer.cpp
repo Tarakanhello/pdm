@@ -7,6 +7,7 @@
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <memory>
 #include <regex>
 #include <sstream>
 #include <string>
@@ -21,7 +22,8 @@
 
 #include "image.h"
 #include "path_utils.h"
-
+#include "stamp_corner_detector.h"
+#include "stamp_image_preparer.h"
 
 namespace pdm::infrastructure
 {
@@ -2261,8 +2263,13 @@ std::optional<shared::Document> OnnxStampRecognizer::recognize(const std::filesy
         m_logger.info(std::format("[OpenCV-DNN] 1. Start recognizing: {}\n", imagePath.string()));
 
         // Этап 1. Подготовить единый кроп штампа и координаты его правого нижнего угла.
-        const auto prepared{ prepareStampImage(imagePath) };
-        if(prepared.bgrMat.empty())
+
+        stamp::StampImagePreparer imagePreparer{
+                            std::make_unique<stamp::StampCornerDetector>(m_debugLinesDir),
+                            m_debugStampDir };
+
+        const auto [bgrMat, cornerPoint] { imagePreparer.getStampImage(imagePath) };
+        if(bgrMat.empty())
         {
             return std::nullopt;
         }
@@ -2274,14 +2281,14 @@ std::optional<shared::Document> OnnxStampRecognizer::recognize(const std::filesy
         */
 
         // Этап 2. DBNet находит только области текста; пустой результат останавливает конвейер.
-        auto boxes{ detectTextBoxes(prepared.bgrMat) };
+        auto boxes{ detectTextBoxes(bgrMat) };
         if(boxes.empty())
         {
             return std::nullopt;
         }
 
         // Этап 3. rec.onnx читает содержимое каждой области; строки сохраняются в boxes[].text.
-        recognizeTextBoxes(prepared.bgrMat, boxes);
+        recognizeTextBoxes(bgrMat, boxes);
 
         // Этап 4. Создать результат с начальными значениями нумерации листов.
         shared::Document doc{};
@@ -2289,18 +2296,18 @@ std::optional<shared::Document> OnnxStampRecognizer::recognize(const std::filesy
         doc.totalSheets = 1;
 
         // Этап 5. Найти основной децимальный номер и извлечь код документа.
-        const auto numPos{ locateDecimalNumber(boxes, prepared.bottomRightCorner, doc) };
+        const auto numPos{ locateDecimalNumber(boxes, cornerPoint, doc) };
         if(!numPos.has_value())
         {
             return std::nullopt;
         }
 
         // Этап 6. По положению номера определить компоновку основной надписи.
-        const StampFormType formType{ detectStampForm(numPos->y, prepared.bottomRightCorner.y) };
+        const StampFormType formType{ detectStampForm(numPos->y, cornerPoint.y) };
 
         // Этапы 7–8. Извлечь наименование и нумерацию листов с учётом выбранной формы.
-        extractProductName(boxes, *numPos, prepared.bottomRightCorner, formType, doc);
-        extractSheetNumbers(prepared.bgrMat, boxes, prepared.bottomRightCorner, formType, doc);
+        extractProductName(boxes, *numPos, cornerPoint, formType, doc);
+        extractSheetNumbers(bgrMat, boxes, cornerPoint, formType, doc);
 
         m_logger.info(std::format("[OpenCV-DNN] PARSED -> Form: {} | Number: [{}] | Name: [{}] | Sheet: {}/{}\n",
                    static_cast<int>(formType),

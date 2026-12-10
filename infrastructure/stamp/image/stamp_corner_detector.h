@@ -59,8 +59,6 @@ namespace pdm::infrastructure::stamp
                                      std::optional<int>& foundX,
                                      std::optional<int>& foundY) const;
 
-        bool writeMatAsImage(const cv::Mat& img, const std::filesystem::path& path) const;
-
     public:
         explicit StampCornerDetector(const std::filesystem::path& debugDir = "",
                                      int minHorizSegPx = 55,
@@ -88,7 +86,7 @@ namespace pdm::infrastructure::stamp
         StampCornerDetector operator=(StampCornerDetector&&) = delete;
 
         std::optional<cv::Point> findRightCornerOfStamp(const cv::Mat& fullGray,
-                                                        std::string_view debugFilename = {}) const;
+                                                        const std::filesystem::path& debugFilename = {}) const;
 
         void setMinHorizSegPx(int value) noexcept { assert(value >= 0 && "StampCornerDetector::setMinHorizSegPx"); m_minHorizSegPx = value; }
         void setMinVertSegPx(int value) noexcept { assert(value >= 0 && "StampCornerDetector::setMinVertSegPx"); m_minVertSegPx = value; }

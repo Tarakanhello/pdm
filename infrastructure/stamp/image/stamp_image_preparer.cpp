@@ -3,6 +3,7 @@
 #include <format>
 
 #include "diagnostic/logger.h"
+#include "mat_image_writer.h"
 #include "stamp_image_preparer.h"
 
 namespace pdm::infrastructure::stamp
@@ -36,8 +37,8 @@ StampImagePreparer::PreperedStamp
         scaleY = *image.dpiY() / m_referenceDpi;
     }
 
-    StampCornerDetector cornerDetector{ m_debugDir.has_value() ? *m_debugDir : "" };
-    const auto cornerOpt{ cornerDetector.findRightCornerOfStamp(fullGray, imagePath.filename().string()) };
+    const auto cornerOpt{ m_cornerDetector ? m_cornerDetector->findRightCornerOfStamp(fullGray, imagePath.filename())
+                                           : std::optional<cv::Point>{ std::nullopt } };
 
     const int cropW{ std::max(1, cvRound(m_cropW * scaleX * m_cropExpansion)) };
     const int cropH{ std::max(1, cvRound(m_cropH * scaleY * m_cropExpansion)) };
@@ -147,7 +148,7 @@ void StampImagePreparer::saveStampDebugImage(const std::filesystem::path& debugD
                                              const std::filesystem::path& imagePath,
                                              const cv::Mat& fullGray,
                                              const cv::Rect& cropRect,
-                                             const std::optional<cv::Point>& corner)
+                                             const std::optional<cv::Point>& corner) const
 {
     if(debugDir.empty())
     {
@@ -163,11 +164,11 @@ void StampImagePreparer::saveStampDebugImage(const std::filesystem::path& debugD
     }
 
     const auto outPath{ debugDir / pdm::utilities::utf8ToPath(
-                           "debug_full_" + pdm::utilities::pathToUtf8(imagePath.filename())) };
+                           "_" + pdm::utilities::pathToUtf8(imagePath.filename())) };
 
-    if(!writeMatAsImage(fullDebugVis, outPath))
+    if(!matImageWriter(fullDebugVis, outPath))
     {
-        shared::diagnostic::Logger::instance().error("saveStampDebugImage: cant write image\n");
+        shared::diagnostic::Logger::instance().error("saveStampDebugImage: cant write debug_stamp image\n");
     }
 
     // cv::imwrite(outPath.string(), fullDebugVis);

@@ -2,13 +2,16 @@
 
 #include <cmath>
 #include <format>
+#include <iostream>
 #include <opencv2/imgcodecs.hpp>
+
+#include "mat_image_writer.h"
 
 namespace pdm::infrastructure::stamp
 {
 
 std::optional<cv::Point> StampCornerDetector::findRightCornerOfStamp(const cv::Mat& fullGray,
-                                                                     std::string_view debugFilename) const
+                                                                     const std::filesystem::path& debugFilename) const
 {
     if(fullGray.empty() || fullGray.type() != CV_8UC1)
     {
@@ -223,9 +226,8 @@ std::optional<cv::Point> StampCornerDetector::findRightCornerOfStamp(const cv::M
 
     findStampCornerFallback(hSegs, vSegs, searchBottom, foundX, foundY);
 
-
     // 6. Сохранение отладочного изображения с линиями и итоговым крестом
-    if(!m_debugDir.has_value() && !debugFilename.empty())
+    if(m_debugDir.has_value() && !debugFilename.empty())
     {
         cv::Mat linesVis{};
         cv::cvtColor(zone, linesVis, cv::COLOR_GRAY2BGR);
@@ -252,9 +254,10 @@ std::optional<cv::Point> StampCornerDetector::findRightCornerOfStamp(const cv::M
             cv::drawMarker(linesVis, cv::Point(*foundX, *foundY), cv::Scalar(0, 255, 0), cv::MARKER_CROSS, 40, 3);
         }
 
-        const auto outPath{ *m_debugDir / pdm::utilities::utf8ToPath(std::format("debug_lines_{}", debugFilename)) };
+        const auto outPath{ *m_debugDir / pdm::utilities::utf8ToPath(
+                           "_" + pdm::utilities::pathToUtf8(debugFilename)) };
 
-        if (!writeMatAsImage(linesVis, outPath))
+        if (!matImageWriter(linesVis, outPath))
         {
             shared::diagnostic::Logger::instance().error(
                 "findStampBottomRightCorner: cant write debug_lines image\n");
@@ -542,27 +545,5 @@ void StampCornerDetector::findStampCornerFallback(const std::vector<StampSegment
     }
 }
 
-
-
-
-bool StampCornerDetector::writeMatAsImage(const cv::Mat& img, const std::filesystem::path& path) const
-{
-    std::vector<uchar> buf;
-    const std::string ext{ pdm::utilities::pathToUtf8(path.extension()) };
-    if(!cv::imencode(ext, img, buf))
-    {
-        return false;
-    }
-
-    std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
-    if(!ofs)
-    {
-        return false;
-    }
-
-    ofs.write(reinterpret_cast<const char*>(buf.data()),
-              static_cast<std::streamsize>(buf.size()));
-    return static_cast<bool>(ofs);
-}
 
 } // end namespace pdm::infrastructure::stamp
