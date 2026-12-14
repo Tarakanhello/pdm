@@ -16,7 +16,7 @@ namespace pdm::infrastructure::stamp
  * нормализация размера -> улучшение контраста/сглаживание -> перевод в BGR.
  * Возвращаемый bottomRightCorner уже задан относительно bgrMat, а не полного скана.
  */
-StampImagePreparer::PreperedStamp
+StampImagePreparer::PreparedStamp
     StampImagePreparer::getStampImage(const std::filesystem::path& imagePath) const
 {
     Image image{ imagePath };

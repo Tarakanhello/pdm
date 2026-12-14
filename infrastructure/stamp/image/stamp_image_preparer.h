@@ -18,7 +18,7 @@ namespace pdm::infrastructure::stamp
 class StampImagePreparer final
 {
 private:
-    using PreperedStamp = std::pair<cv::Mat, cv::Point2f>;
+    using PreparedStamp = std::pair<cv::Mat, cv::Point2f>;
 private:
     std::unique_ptr<StampCornerDetector> m_cornerDetector{ nullptr };
     std::optional<std::filesystem::path> m_debugDir{ std::nullopt };
@@ -72,7 +72,19 @@ public:
     StampImagePreparer operator=(const StampImagePreparer&) = delete;
     StampImagePreparer operator=(StampImagePreparer&&) = delete;
 
-    PreperedStamp getStampImage(const std::filesystem::path& imagePath) const;
+    /**
+     * Подготовка исходного скана к дальнейшему анализу.
+     * Порядок этапов: загрузка серого изображения -> поиск угла штампа ->
+     * чтение DPI -> расчёт и вырезание ROI -> перенос координат угла в ROI ->
+     * нормализация размера -> улучшение контраста/сглаживание -> перевод в BGR.
+     * Возвращаемый bottomRightCorner уже задан относительно bgrMat, а не полного скана.
+     */
+    /**
+     * @brief Загружает изображение чертежа, вырезает область штампа и конвертирует её в BGR-матрицу OpenCV.
+     * @param imagePath Путь к файлу изображения.
+     * @return 3-канальная матрица `cv::Mat` (формат `CV_8UC3`, BGR) или пустая матрица при ошибке данных.
+     */
+    PreparedStamp getStampImage(const std::filesystem::path& imagePath) const;
 };
 
 

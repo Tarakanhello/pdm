@@ -20,7 +20,12 @@ namespace pdm::infrastructure::stamp
     class StampCornerDetector final
     {
     private:
-        struct StampSegment;
+        struct StampSegment
+        {
+            int start{ 0 };
+            int end{ 0 };
+            int pos{ 0 };
+        };
 
         using StampLineSegments = std::pair<std::vector<StampSegment>, std::vector<StampSegment>>;
 
@@ -85,6 +90,17 @@ namespace pdm::infrastructure::stamp
         StampCornerDetector operator=(const StampCornerDetector&) = delete;
         StampCornerDetector operator=(StampCornerDetector&&) = delete;
 
+        /**
+         * @brief Находит координаты правого нижнего угла рамки основной надписи на полном скане.
+         *
+         * @details Вырезает правую нижнюю область чертежа, выделяет длинные горизонтальные и
+         * вертикальные линии морфологическим открытием и находит пересечение самой нижней
+         * и самой правой линий рамки по гистограммам проекций.
+         *
+         * @param fullGray Полное изображение чертежа в градациях серого (`CV_8UC1`).
+         * @return Координаты `(x, y)` правого нижнего угла штампа на полном изображении
+         *         или `std::nullopt`, если линии рамки не обнаружены.
+         */
         std::optional<cv::Point> findRightCornerOfStamp(const cv::Mat& fullGray,
                                                         const std::filesystem::path& debugFilename = {}) const;
 
@@ -95,14 +111,6 @@ namespace pdm::infrastructure::stamp
         void setMaxBorderScanPx(int value) noexcept{ assert(value >= 0 && "StampCornerDetector::setMaxBorderScanPx"); m_maxBorderScanPx = value; }
         void setDarkPixelThresh(int value) noexcept{ assert(value >= 0 && "StampCornerDetector::setDarkPixelThresh"); m_darkPixelThresh = value; }
         void setDebugDir(const std::filesystem::path& path){ m_debugDir = (path.empty() ? std::optional<std::filesystem::path>{std::nullopt} : path); }
-
-    private:
-        struct StampSegment
-        {
-            int start{ 0 };
-            int end{ 0 };
-            int pos{ 0 };
-        };
     };
 
 } // end pdm::infrastructure::stamp

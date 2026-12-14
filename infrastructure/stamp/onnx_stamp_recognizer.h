@@ -235,13 +235,6 @@ private:
     static void detectDocumentCode(const std::string& text, pdm::shared::DocumentTypeCode& code);
 
     /**
-         * @brief Загружает изображение чертежа, вырезает область штампа и конвертирует её в BGR-матрицу OpenCV.
-         * @param imagePath Путь к файлу изображения.
-         * @return 3-канальная матрица `cv::Mat` (формат `CV_8UC3`, BGR) или пустая матрица при ошибке данных.
-         */
-    PreparedStamp prepareStampImage(const std::filesystem::path& imagePath);
-
-    /**
          * @brief Запускает нейросеть-детектор (DBNet) на подготовленном штампе и возвращает координаты текстовых блоков.
          * @param bgrMat Изображение штампа в формате BGR (`CV_8UC3`).
          * @return Вектор найденных текстовых боксов в координатах исходного `bgrMat` или пустой вектор при ошибке.
@@ -480,23 +473,8 @@ private:
          */
     static std::string normalizeExecutionSuffix(std::string_view rawSuffix);
 
-    /**
-         * @brief Находит координаты правого нижнего угла рамки основной надписи на полном скане.
-         *
-         * @details Вырезает правую нижнюю область чертежа, выделяет длинные горизонтальные и
-         * вертикальные линии морфологическим открытием и находит пересечение самой нижней
-         * и самой правой линий рамки по гистограммам проекций.
-         *
-         * @param fullGray Полное изображение чертежа в градациях серого (`CV_8UC1`).
-         * @return Координаты `(x, y)` правого нижнего угла штампа на полном изображении
-         *         или `std::nullopt`, если линии рамки не обнаружены.
-         */
-    std::optional<cv::Point> findStampBottomRightCorner(const cv::Mat& fullGray, [[maybe_unused]] const std::string& debugFilename = "");
-
 private:
     // Параметры морфологического поиска правого нижнего угла рамки штампа
-    constexpr static int kSearchZoneWidthPx{ 1600 };        ///< Ширина области поиска в правом нижнем углу листа.
-    constexpr static int kSearchZoneHeightPx{ 1000 };       ///< Высота области поиска в правом нижнем углу листа.
     constexpr static int kCornerPadRightPx{ 45 };           ///< Запас вправо от найденного угла штампа при вырезке.
     constexpr static int kCornerPadBottomPx{ 135 };          ///< Запас вниз от найденного угла (чтобы захватить строку «Формат»).
 
@@ -518,16 +496,6 @@ private:
     static inline const cv::Scalar kRecNormStd{ 0.5, 0.5, 0.5 };  ///< Стандартное отклонение для симметричной нормализации в PP-OCRv5.
     constexpr static int kRecOutputMinDims{ 3 };           ///< Ожидаемое число измерений выходного тензора [Batch, SeqLen, NumClasses].
     constexpr static int kCtcBlankIndex{ 0 };              ///< Индекс служебного blank-токена ("#") в словаре CTC.
-
-    // Геометрия вырезки области основной надписи (правый нижний угол чертежа)
-    constexpr static int kOffsetX{ 5 };
-    constexpr static int kOffsetY{ 5 };
-    constexpr static int kCropW{ 1150 };
-    constexpr static int kCropH{ 650 };
-
-    // Параметры адаптивного выравнивания контраста (CLAHE) для тусклых сканов
-    constexpr static double kClaheClipLimit{ 2.0 };
-    constexpr static int kClaheGridSize{ 8 };
 
     // Фиксированные размеры входных тензоров ONNX-моделей (PaddleOCR)
     constexpr static int kDetInputWidth{ 1024 };   ///< Ширина входа детектора det.onnx (1x3x1024x1024).
