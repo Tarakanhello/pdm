@@ -1,4 +1,4 @@
-add_library(image STATIC
+add_library(stamp_image STATIC
 	image.h
 	image.cpp
 	stamp_image_preparer.h
@@ -8,9 +8,9 @@ add_library(image STATIC
 	mat_image_writer.h
 	mat_image_writer.cpp)
 
-target_include_directories(image PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(stamp_image PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
-target_link_libraries(image
+target_link_libraries(stamp_image
 	PUBLIC
 	        shared
 	PRIVATE

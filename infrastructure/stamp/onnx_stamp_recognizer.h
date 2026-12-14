@@ -15,6 +15,7 @@
 
 #include "istamp_recognizer.h"
 #include "diagnostic/logger.h"
+#include "ocr/text_box.h"
 
 namespace pdm::infrastructure
 {
@@ -106,15 +107,6 @@ public:
                         bool saveLines = false) override;
 
 private:
-    /**
-         * @brief Описывает обнаруженный текстовый блок в области штампа.
-         */
-    struct TextBox
-    {
-        std::vector<cv::Point2f> box;   ///< Четыре вершины ограничивающего прямоугольника (по часовой стрелке).
-        float score{ 0.0f };            ///< Средняя уверенность детектора для данного контура.
-        std::string text;               ///< Распознанный текст внутри блока.
-    };
 
     /**
          * @brief Результат разбора строки с децимальным номером и кодом документа.
@@ -144,20 +136,9 @@ private:
         cv::Point2f bottomRightCorner;  ///< Координаты правого нижнего угла рамки внутри bgrMat.
     };
 
-    /**
-         * @brief Расширяет контур текстового блока наружу для компенсации сжатия при обучении DBNet.
-         * @param box Исходные координаты вершин полигона.
-         * @param unclipRatio Коэффициент расширения контура.
-         * @return Вектор координат расширенного полигона.
-         */
-    static std::vector<cv::Point2f> unclipBox(const std::vector<cv::Point2f>& box, float unclipRatio);
 
-    /**
-         * @brief Упорядочивает 4 точки прямоугольника по часовой стрелке начиная с левого верхнего угла.
-         * @param pts Неотсортированный набор из 4 точек.
-         * @return Упорядоченный вектор точек: левый-верхний, правый-верхний, правый-нижний, левый-нижний.
-         */
-    static std::vector<cv::Point2f> orderPointsClockwise(std::vector<cv::Point2f> pts);
+
+
 
     /**
          * @brief Вырезает фрагмент изображения по ограничивающему прямоугольнику с защитными отступами.
@@ -167,19 +148,7 @@ private:
          */
     static cv::Mat getRotateCropImage(const cv::Mat& src, const std::vector<cv::Point2f>& box);
 
-    /**
-         * @brief Находит текстовые блоки на карте вероятностей, полученной от детектора.
-         * @param probMap Карта вероятностей текста (одноканальная матрица `CV_32FC1`).
-         * @param scaleX Коэффициент масштабирования координат по оси X к исходному кропу.
-         * @param scaleY Коэффициент масштабирования координат по оси Y к исходному кропу.
-         * @param boxThresh Порог бинаризации карты вероятностей.
-         * @param boxScoreThresh Минимальный порог средней уверенности для фильтрации шума.
-         * @param unclipRatio Коэффициент расширения найденных боксов.
-         * @return Отсортированный сверху вниз и слева направо список текстовых блоков.
-         */
-    static std::vector<TextBox> findTextBoxes(const cv::Mat& probMap, float scaleX, float scaleY,
-                                              float boxThresh = kDbBoxThresh, float boxScoreThresh = kDbBoxScoreThresh,
-                                              float unclipRatio = kDbUnclipRatio);
+
 
     /**
          * @brief Заменяет все вхождения подстроки `from` на `to` в переданной строке.
@@ -234,27 +203,8 @@ private:
          */
     static void detectDocumentCode(const std::string& text, pdm::shared::DocumentTypeCode& code);
 
-    /**
-         * @brief Запускает нейросеть-детектор (DBNet) на подготовленном штампе и возвращает координаты текстовых блоков.
-         * @param bgrMat Изображение штампа в формате BGR (`CV_8UC3`).
-         * @return Вектор найденных текстовых боксов в координатах исходного `bgrMat` или пустой вектор при ошибке.
-         */
-    std::vector<TextBox> detectTextBoxes(const cv::Mat& bgrMat);
 
-    /**
-         * @brief Преобразует отдельный контур с карты вероятностей в текстовый блок, если он проходит пороги качества.
-         * @param contour Замкнутый контур, найденный на бинарной маске.
-         * @param probMap Исходная карта вероятностей текста (`CV_32FC1`).
-         * @param scaleX Коэффициент масштабирования по оси X.
-         * @param scaleY Коэффициент масштабирования по оси Y.
-         * @param boxScoreThresh Минимальная средняя уверенность внутри контура.
-         * @param unclipRatio Коэффициент расширения контура DBNet.
-         * @return Готовый `TextBox` в координатах штампа или `std::nullopt`, если контур отфильтрован как шум.
-         */
-    static std::optional<TextBox> contourToTextBox(const std::vector<cv::Point>& contour,
-                                                   const cv::Mat& probMap,
-                                                   float scaleX, float scaleY,
-                                                   float boxScoreThresh, float unclipRatio);
+
 
     /**
          * @brief Распознаёт текст внутри каждого обнаруженного текстового блока штампа.
@@ -265,7 +215,7 @@ private:
          * @param bgrMat Подготовленное изображение штампа в формате BGR (`CV_8UC3`).
          * @param boxes Вектор текстовых блоков с координатами рамок для заполнения распознанным текстом.
          */
-    void recognizeTextBoxes(const cv::Mat& bgrMat, std::vector<TextBox>& boxes);
+    void recognizeTextBoxes(const cv::Mat& bgrMat, std::vector<stamp::TextBox>& boxes);
 
     /**
          * @brief Масштабирует фрагмент текстовой строки с сохранением пропорций и формирует входной 4D-тензор для `rec.onnx`.
@@ -293,7 +243,7 @@ private:
          * @param doc Заполняемая структура документа.
          * @return Координаты левого верхнего угла блока номера (`cv::Point2f`) или `std::nullopt`, если номер не найден.
          */
-    std::optional<cv::Point2f> locateDecimalNumber(const std::vector<TextBox>& boxes,
+    std::optional<cv::Point2f> locateDecimalNumber(const std::vector<stamp::TextBox>& boxes,
                                                           const cv::Point2f& corner,
                                                           shared::Document& doc);
 
@@ -317,7 +267,7 @@ private:
          * @param formType Определённая форма основной надписи.
          * @param doc Заполняемая структура документа.
          */
-    static void extractProductName(const std::vector<TextBox>& boxes,
+    static void extractProductName(const std::vector<stamp::TextBox>& boxes,
                                    const cv::Point2f& numPos,
                                    const cv::Point2f& corner,
                                    StampFormType formType,
@@ -353,7 +303,7 @@ private:
          * @param doc Заполняемая структура документа (обновляет поля `sheet` и `totalSheets`).
          */
     void extractSheetNumbers(const cv::Mat& bgrMat,
-                             const std::vector<TextBox>& boxes,
+                             const std::vector<stamp::TextBox>& boxes,
                              const cv::Point2f& corner,
                              StampFormType formType,
                              shared::Document& doc);
@@ -402,7 +352,7 @@ private:
          * @param totalFound Выходной флаг, что общее количество листов уже найдено.
          * @param doc Заполняемая структура документа.
          */
-    static void findSheetHeaders(const std::vector<TextBox>& boxes,
+    static void findSheetHeaders(const std::vector<stamp::TextBox>& boxes,
                                  const cv::Point2f& numPos,
                                  cv::Point2f& sheetHeaderPos,
                                  cv::Point2f& totalHeaderPos,
@@ -420,7 +370,7 @@ private:
          * @param totalFound Флаг наличия общего количества листов (обновляется при находке).
          * @param doc Заполняемая структура документа.
          */
-    static void findSheetValuesInBoxes(const std::vector<TextBox>& boxes,
+    static void findSheetValuesInBoxes(const std::vector<stamp::TextBox>& boxes,
                                        const cv::Point2f& sheetHeaderPos,
                                        const cv::Point2f& totalHeaderPos,
                                        bool isForm2a,
@@ -452,7 +402,7 @@ private:
          * @param maxValidValue Верхний допустимый предел распознанного числа (исключительно).
          * @return Распознанное целое число в диапазоне `(0, maxValidValue)` или `std::nullopt`, если ячейка не найдена.
          */
-    static std::optional<int> findValueNearHeader(const std::vector<TextBox>& boxes,
+    static std::optional<int> findValueNearHeader(const std::vector<stamp::TextBox>& boxes,
                                                   const cv::Point2f& headerPos,
                                                   float minRightOffsetX,
                                                   float maxRightOffsetX,
@@ -478,14 +428,7 @@ private:
     constexpr static int kCornerPadRightPx{ 45 };           ///< Запас вправо от найденного угла штампа при вырезке.
     constexpr static int kCornerPadBottomPx{ 135 };          ///< Запас вниз от найденного угла (чтобы захватить строку «Формат»).
 
-    // Параметры постобработки детектора DBNet (стандартные значения PaddleOCR / RapidOCR)
-    constexpr static float kDbBoxThresh{ 0.3f };           ///< Порог бинаризации карты вероятностей (0.0..1.0).
-    constexpr static float kDbBoxScoreThresh{ 0.5f };      ///< Минимальная средняя уверенность контура для отсева шума.
-    constexpr static float kDbUnclipRatio{ 1.65f };         ///< Коэффициент расширения сжатого контура DBNet наружу.
-    constexpr static float kMinRawBoxSizePx{ 3.0f };       ///< Минимальная сторона контура до расширения (в пикселях 1024x1024).
-    constexpr static float kMinUnclippedBoxSizePx{ 5.0f }; ///< Минимальная сторона рамки после расширения.
-    constexpr static float kSameLineThresholdPx{ 12.0f };  ///< Допуск по оси Y для сортировки слов в пределах одной строки.
-    constexpr static size_t kMinContourPoints{ 4 };        ///< Минимум 4 вершины для образования прямоугольной рамки текста.
+     constexpr static double kPixelScale{ 1.0 / 255.0 };
 
     // Параметры предобработки и тензора для модели распознавания текста PP-OCRv5 (rec.onnx)
     constexpr static int kRecInputHeight{ 48 };            ///< Фиксированная высота входного тензора (1x3x48x640).
@@ -497,15 +440,6 @@ private:
     constexpr static int kRecOutputMinDims{ 3 };           ///< Ожидаемое число измерений выходного тензора [Batch, SeqLen, NumClasses].
     constexpr static int kCtcBlankIndex{ 0 };              ///< Индекс служебного blank-токена ("#") в словаре CTC.
 
-    // Фиксированные размеры входных тензоров ONNX-моделей (PaddleOCR)
-    constexpr static int kDetInputWidth{ 1024 };   ///< Ширина входа детектора det.onnx (1x3x1024x1024).
-    constexpr static int kDetInputHeight{ 1024 };  ///< Высота входа детектора det.onnx (1x3x1024x1024).
-
-    // Стандартные коэффициенты нормализации ImageNet (R, G, B), заданные в конфиге
-    // оператора NormalizeImage для детектора PP-OCRv4 (PaddleOCR / RapidOCR)
-    constexpr static double kPixelScale{ 1.0 / 255.0 };
-    static inline const cv::Scalar kImageNetMean{ 0.485, 0.456, 0.406 };
-    static inline const cv::Scalar kImageNetStd{ 0.229, 0.224, 0.225 };
 
     // Защитные отступы (в пикселях) при вырезке текстовой строки перед распознаванием:
     // большой отступ слева компенсирует тесную обрезку первой заглавной буквы ("Б", "О", "Щ") детектором DBNet

@@ -3,7 +3,7 @@ target_link_libraries(crop-tool PRIVATE
     stb
     utilities
     infrastructure
-    image
+    stamp_image
 )
 
 target_include_directories(crop-tool PRIVATE

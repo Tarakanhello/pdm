@@ -24,6 +24,7 @@
 #include "path_utils.h"
 #include "stamp_corner_detector.h"
 #include "stamp_image_preparer.h"
+#include "text_detector.h"
 
 namespace pdm::infrastructure
 {
@@ -186,79 +187,12 @@ std::string OnnxStampRecognizer::normalizeExecutionSuffix(std::string_view rawSu
 
 
 
-std::vector<cv::Point2f> OnnxStampRecognizer::unclipBox(const std::vector<cv::Point2f>& box, float unclipRatio)
-{
-    // 1. Вычисляем площадь и периметр сжатого контура DBNet (защищаемся от деления на ноль)
-    double area{ std::abs(cv::contourArea(box)) };
-    double length{ cv::arcLength(box, true) };
-    if(length <= 1e-5)
-    {
-        return box;
-    }
-
-    // 2. Рассчитываем величину равномерного отступа наружу в пикселях по формуле из статьи DBNet
-    double distance{ area * unclipRatio / length };
-
-    // 3. Переводим вершины в целочисленный формат библиотеки ClipperLib
-    ClipperLib::ClipperOffset offset{};
-    ClipperLib::Path path{};
-    for(const auto& pt : box)
-    {
-        path << ClipperLib::IntPoint(ClipperLib::cInt(pt.x),
-                                     ClipperLib::cInt(pt.y));
-    }
-
-    // 4. Выполняем эквидистантное расширение замкнутого полигона наружу на distance пикселей
-    offset.AddPath(path, ClipperLib::jtRound, ClipperLib::etClosedPolygon);
-
-    ClipperLib::Paths solution{};
-    offset.Execute(solution, distance);
-
-    if(solution.empty())
-    {
-        return box;
-    }
-
-    // 5. Конвертируем расширенный полигон обратно в координаты OpenCV
-    std::vector<cv::Point2f> result{};
-    result.reserve(solution.front().size());
-    for(const auto& pt : solution.front())
-    {
-        result.emplace_back(float(pt.X), float(pt.Y));
-    }
-
-    return result;
-}
 
 
 
 
-std::vector<cv::Point2f> OnnxStampRecognizer::orderPointsClockwise(std::vector<cv::Point2f> pts)
-{
-    if(pts.size() != kMinContourPoints)
-    {
-        return pts;
-    }
 
-    // 1. Сортируем все 4 вершины слева направо, чтобы отделить левую пару углов от правой
-    std::sort(pts.begin(), pts.end(), [](const cv::Point2f& a, const cv::Point2f& b) {
-        return a.x < b.x;
-    });
 
-    std::vector<cv::Point2f> left = { pts.at(0), pts.at(1) };
-    std::vector<cv::Point2f> right = { pts.at(2), pts.at(3) };
-
-    // 2. В каждой паре сортируем точки сверху вниз (в OpenCV ось Y направлена вниз)
-    std::sort(left.begin(), left.end(), [](const cv::Point2f& a, const cv::Point2f& b) {
-        return a.y < b.y;
-    });
-    std::sort(right.begin(), right.end(), [](const cv::Point2f& a, const cv::Point2f& b) {
-        return a.y < b.y;
-    });
-
-    // 3. Возвращаем вершины по часовой стрелке: top-left, top-right, bottom-right, bottom-left
-    return { left.at(0), right.at(0), right.at(1), left.at(1) };
-}
 
 
 
@@ -284,117 +218,6 @@ cv::Mat OnnxStampRecognizer::getRotateCropImage(const cv::Mat& src, const std::v
     return src(cv::Rect(x1, y1, x2 - x1, y2 - y1)).clone();
 }
 
-
-
-
-std::optional<OnnxStampRecognizer::TextBox> OnnxStampRecognizer::
-    contourToTextBox(const std::vector<cv::Point>& contour,
-                     const cv::Mat& probMap,
-                     float scaleX, float scaleY,
-                     float boxScoreThresh, float unclipRatio)
-{
-    if(contour.size() < kMinContourPoints)
-    {
-        return std::nullopt;
-    }
-
-    // 1. Отсеиваем слишком мелкие артефакты (точки, обрывки линий рамки)
-    const cv::RotatedRect rect{ cv::minAreaRect(contour) };
-    if(std::min(rect.size.width, rect.size.height) < kMinRawBoxSizePx)
-    {
-        return std::nullopt;
-    }
-
-    // 2. Вычисляем среднюю уверенность нейросети строго внутри пикселей текущего контура
-    const cv::Rect bounding{ cv::boundingRect(contour) & cv::Rect(0, 0, probMap.cols, probMap.rows) };
-    if(bounding.width <= 0 || bounding.height <= 0)
-    {
-        return std::nullopt;
-    }
-
-    cv::Mat mask{ cv::Mat::zeros(bounding.size(), CV_8UC1) };
-    std::vector<cv::Point> shiftedContour{};
-    shiftedContour.reserve(contour.size());
-    for(const auto& pt : contour)
-    {
-        shiftedContour.emplace_back(pt.x - bounding.x, pt.y - bounding.y);
-    }
-    cv::fillPoly(mask, std::vector<std::vector<cv::Point>>{ shiftedContour }, cv::Scalar(1));
-
-    const float meanScore{ static_cast<float>(*(cv::mean(probMap(bounding), mask).val)) };
-    if(meanScore < boxScoreThresh)
-    {
-        return std::nullopt;
-    }
-
-    // 3. Компенсируем сжатие DBNet: расширяем контур наружу через библиотеку Clipper
-    std::array<cv::Point2f, kMinContourPoints> vertices{};
-    rect.points(vertices.data());
-    const std::vector<cv::Point2f> boxPts(vertices.begin(), vertices.end());
-
-    const auto unclipped{ unclipBox(boxPts, unclipRatio) };
-    if(unclipped.size() < kMinContourPoints)
-    {
-        return std::nullopt;
-    }
-
-    const cv::RotatedRect unclippedRect{ cv::minAreaRect(unclipped) };
-    if(std::min(unclippedRect.size.width, unclippedRect.size.height) < kMinUnclippedBoxSizePx)
-    {
-        return std::nullopt;
-    }
-
-    // 4. Масштабируем координаты из сетки 1024x1024 обратно в пиксели исходного штампа
-    unclippedRect.points(vertices.data());
-    std::vector<cv::Point2f> finalBox{};
-    finalBox.reserve(kMinContourPoints);
-    for(const auto& v : vertices)
-    {
-        const float x{ std::clamp(v.x * scaleX, 0.0f, static_cast<float>(probMap.cols) * scaleX - 1.0f) };
-        const float y{ std::clamp(v.y * scaleY, 0.0f, static_cast<float>(probMap.rows) * scaleY - 1.0f) };
-        finalBox.emplace_back(x, y);
-    }
-
-    return TextBox{ orderPointsClockwise(finalBox), meanScore, "" };
-}
-
-
-
-
-std::vector<OnnxStampRecognizer::TextBox> OnnxStampRecognizer::findTextBoxes(const cv::Mat& probMap, float scaleX, float scaleY,
-                                                                             float boxThresh, float boxScoreThresh,
-                                                                             float unclipRatio)
-{
-    // 1. Бинаризуем карту вероятностей: пиксели выше boxThresh (0.3) становятся белыми (текст)
-    cv::Mat bitMap{};
-    cv::threshold(probMap, bitMap, boxThresh, 255.0, cv::THRESH_BINARY);
-    bitMap.convertTo(bitMap, CV_8UC1);
-
-    // 2. Находим замкнутые контуры текстовых пятен на бинарной маске
-    std::vector<std::vector<cv::Point>> contours{};
-    cv::findContours(bitMap, contours, cv::RETR_LIST, cv::CHAIN_APPROX_SIMPLE);
-
-    // 3. Преобразуем каждый валидный контур в текстовый блок
-    std::vector<TextBox> boxes{};
-    for(const auto& contour : contours)
-    {
-        if(auto box{ contourToTextBox(contour, probMap, scaleX, scaleY, boxScoreThresh, unclipRatio) })
-        {
-            boxes.push_back(std::move(*box));
-        }
-    }
-
-    // 4. Сортируем боксы в порядке чтения: сверху вниз, а на одной строке — слева направо
-    std::sort(boxes.begin(), boxes.end(), [](const TextBox& a, const TextBox& b) {
-        if(std::abs(a.box.front().y - b.box.front().y) > kSameLineThresholdPx)
-        {
-            return a.box.front().y < b.box.front().y;
-        }
-        return a.box.front().x < b.box.front().x;
-    });
-
-    return boxes;
-}
 
 
 
@@ -951,55 +774,12 @@ OnnxStampRecognizer::OnnxStampRecognizer(const std::filesystem::path& modelsDir)
 
 
 /**
- * Первый нейросетевой проход: DBNet ищет, ГДЕ находится текст.
- * Изображение приводится к размеру входа детектора и нормализуется,
- * затем m_detNet.forward() выдаёт карту вероятностей. findTextBoxes()
- * превращает эту карту в геометрические TextBox. Сами строки здесь не читаются.
- */
-std::vector<OnnxStampRecognizer::TextBox> OnnxStampRecognizer::detectTextBoxes(const cv::Mat& bgrMat)
-{
-    // 1. Приводим штамп к фиксированному размеру 1024x1024 и переводим пиксели из [0..255] в [0.0..1.0]
-    cv::Mat rgbMat{};
-    cv::cvtColor(bgrMat, rgbMat, cv::COLOR_BGR2RGB);
-
-    cv::Mat detInput{};
-    cv::resize(rgbMat, detInput, cv::Size(kDetInputWidth, kDetInputHeight));
-    detInput.convertTo(detInput, CV_32FC3, kPixelScale);
-
-    // 2. Применяем стандартизацию ImageNet: (pixel - mean) / std, как при обучении PP-OCRv4
-    cv::subtract(detInput, kImageNetMean, detInput);
-    cv::divide(detInput, kImageNetStd, detInput);
-
-    // 3. Преобразуем матрицу из формата HWC в 4D-тензор NCHW (1x3x1024x1024) и меняем BGR -> RGB (swapRB = true)
-    cv::Mat detBlob{ cv::dnn::blobFromImage(detInput, 1.0, cv::Size(), cv::Scalar(), false, false) };
-    m_detNet.setInput(detBlob);
-
-    // 4. Выполняем прямой проход нейросети, получая карту вероятностей текста размером 1024x1024
-    cv::Mat detOut{ m_detNet.forward() };
-    if(detOut.empty() || detOut.total() < static_cast<size_t>(kDetInputHeight) * kDetInputWidth)
-    {
-        m_logger.error("[OpenCV-DNN] ERROR: Invalid detOut shape!\n");
-        return {};
-    }
-
-    // 5. Оборачиваем выходной буфер в 2D-матрицу без копирования памяти и извлекаем контуры текстовых строк
-    const cv::Mat probMap{ kDetInputHeight, kDetInputWidth, CV_32FC1, detOut.data };
-    const float scaleX{ static_cast<float>(bgrMat.cols) / static_cast<float>(kDetInputWidth) };
-    const float scaleY{ static_cast<float>(bgrMat.rows) / static_cast<float>(kDetInputHeight) };
-
-    return findTextBoxes(probMap, scaleX, scaleY);
-}
-
-
-
-
-/**
  * Второй нейросетевой этап для уже найденных областей.
- * Для каждого TextBox вырезается изображение строки, после чего recognizeCrop()
+ * Для каждого stamp::TextBox вырезается изображение строки, после чего recognizeCrop()
  * запускает rec.onnx и декодирует последовательность символов. Результат
  * записывается непосредственно в boxes[i].text; координаты и score сохраняются.
  */
-void OnnxStampRecognizer::recognizeTextBoxes(const cv::Mat& bgrMat, std::vector<TextBox>& boxes)
+void OnnxStampRecognizer::recognizeTextBoxes(const cv::Mat& bgrMat, std::vector<stamp::TextBox>& boxes)
 {
     m_logger.debug("[OpenCV-DNN] DETECTED BLOCKS (x, y):\n");
 
@@ -1025,7 +805,7 @@ void OnnxStampRecognizer::recognizeTextBoxes(const cv::Mat& bgrMat, std::vector<
 
 
 std::optional<cv::Point2f> OnnxStampRecognizer::
-    locateDecimalNumber(const std::vector<TextBox>& boxes,
+    locateDecimalNumber(const std::vector<stamp::TextBox>& boxes,
                         const cv::Point2f& corner,
                         shared::Document& doc)
 {
@@ -1099,7 +879,7 @@ OnnxStampRecognizer::StampFormType OnnxStampRecognizer::detectStampForm(float nu
  * служебные надписи и склеивает подходящие строки сверху вниз. Для Form2a
  * наименование не извлекается, поскольку в этой форме такой графы нет.
  */
-void OnnxStampRecognizer::extractProductName(const std::vector<TextBox>& boxes,
+void OnnxStampRecognizer::extractProductName(const std::vector<stamp::TextBox>& boxes,
                                              const cv::Point2f& numPos,
                                              const cv::Point2f& corner,
                                              StampFormType formType,
@@ -1273,7 +1053,7 @@ int OnnxStampRecognizer::recognizeRegionNumber(const cv::Mat& bgrMat,
 
 
 
-void OnnxStampRecognizer::findSheetHeaders(const std::vector<TextBox>& boxes,
+void OnnxStampRecognizer::findSheetHeaders(const std::vector<stamp::TextBox>& boxes,
                                            const cv::Point2f& numPos,
                                            cv::Point2f& sheetHeaderPos,
                                            cv::Point2f& totalHeaderPos,
@@ -1332,7 +1112,7 @@ void OnnxStampRecognizer::findSheetHeaders(const std::vector<TextBox>& boxes,
 
 
 
-std::optional<int> OnnxStampRecognizer::findValueNearHeader(const std::vector<TextBox>& boxes,
+std::optional<int> OnnxStampRecognizer::findValueNearHeader(const std::vector<stamp::TextBox>& boxes,
                                                             const cv::Point2f& headerPos,
                                                             float minRightOffsetX,
                                                             float maxRightOffsetX,
@@ -1373,7 +1153,7 @@ std::optional<int> OnnxStampRecognizer::findValueNearHeader(const std::vector<Te
 
 
 
-void OnnxStampRecognizer::findSheetValuesInBoxes(const std::vector<TextBox>& boxes,
+void OnnxStampRecognizer::findSheetValuesInBoxes(const std::vector<stamp::TextBox>& boxes,
                                                  const cv::Point2f& sheetHeaderPos,
                                                  const cv::Point2f& totalHeaderPos,
                                                  bool isForm2a,
@@ -1410,11 +1190,11 @@ void OnnxStampRecognizer::findSheetValuesInBoxes(const std::vector<TextBox>& box
 /**
  * Координатор извлечения нумерации листов.
  * Последовательность попыток: найти слова-заголовки «Лист»/«Листов» ->
- * извлечь число из того же или соседнего TextBox -> если значение не найдено,
+ * извлечь число из того же или соседнего stamp::TextBox -> если значение не найдено,
  * распознать рассчитанную ячейку напрямую. Конкретные ROI зависят от формы штампа.
  */
 void OnnxStampRecognizer::extractSheetNumbers(const cv::Mat& bgrMat,
-                                              const std::vector<TextBox>& boxes,
+                                              const std::vector<stamp::TextBox>& boxes,
                                               const cv::Point2f& corner,
                                               StampFormType formType,
                                               shared::Document& doc)
@@ -1571,7 +1351,8 @@ std::optional<shared::Document> OnnxStampRecognizer::recognize(const std::filesy
         }
 
         // Этап 2. DBNet находит только области текста; пустой результат останавливает конвейер.
-        auto boxes{ detectTextBoxes(bgrMat) };
+        stamp::TextDetector textDetector{ m_detNet };
+        auto boxes{ textDetector.detectTextBoxes(bgrMat) };
         if(boxes.empty())
         {
             return std::nullopt;

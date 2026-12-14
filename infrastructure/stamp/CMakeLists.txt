@@ -13,9 +13,9 @@ target_link_libraries(stamp
 	PUBLIC
 	        shared
 	PRIVATE
-	        image
-		ocr
-		parsing
+	        stamp_image
+		stamp_ocr
+		spamp_parsing
 		rapidocr
 		utilities
 )
