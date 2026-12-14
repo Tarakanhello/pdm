@@ -22,9 +22,11 @@
 
 #include "image.h"
 #include "path_utils.h"
+
 #include "stamp_corner_detector.h"
 #include "stamp_image_preparer.h"
-#include "text_detector.h"
+#include "stamp_text_detector.h"
+#include "stamp_text_recognizer.h"
 
 namespace pdm::infrastructure
 {
@@ -183,42 +185,6 @@ std::string OnnxStampRecognizer::normalizeExecutionSuffix(std::string_view rawSu
 
     return "";
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-cv::Mat OnnxStampRecognizer::getRotateCropImage(const cv::Mat& src, const std::vector<cv::Point2f>& box)
-{
-    cv::Rect rect{ cv::boundingRect(box) };
-
-    // Для широких блоков в верхней половине штампа (децимальный номер) даём увеличенный запас справа (36 px),
-    // чтобы не обрезать тонкие литеры исполнения ("Г", "А", "Б") или код документа ("СБ") на краю бокса DBNet
-    const int padRight{ (rect.width > 220 && rect.y < 280) ? 36 : kCropPadRightPx };
-
-    int x1{ std::max(0, rect.x - kCropPadLeftPx) };
-    int y1{ std::max(0, rect.y - kCropPadTopPx) };
-    int x2{ std::min(src.cols, rect.x + rect.width + padRight) };
-    int y2{ std::min(src.rows, rect.y + rect.height + kCropPadBottomPx) };
-
-    if(x2 <= x1 || y2 <= y1)
-    {
-        return {};
-    }
-
-    return src(cv::Rect(x1, y1, x2 - x1, y2 - y1)).clone();
-}
-
-
 
 
 
@@ -473,90 +439,6 @@ OnnxStampRecognizer::ParsedNumberInfo OnnxStampRecognizer::parseDecimalAndCode(c
 
 
 
-cv::Mat OnnxStampRecognizer::prepareRecBlob(const cv::Mat& crop)
-{
-    // 1. Вычисляем ширину с сохранением пропорций текста (высота всегда фиксирована — 48 px)
-    const float aspectRatio{ static_cast<float>(crop.cols) / static_cast<float>(crop.rows) };
-    const int scaledWidth{ static_cast<int>(std::round(aspectRatio * kRecInputHeight)) };
-    const int targetW{ std::clamp(scaledWidth, kRecMinWidth, kRecMaxWidth) };
-
-    // 2. Масштабируем строку бикубической интерполяцией для сохранения чёткости мелких цифр и букв
-    cv::Mat resized{};
-    cv::resize(crop, resized, cv::Size(targetW, kRecInputHeight), 0, 0, cv::INTER_LINEAR);
-
-    // 3. Дополняем кадр справа до 640 px нейтральным серым цветом (128).
-    // После нормализации (128/255 - 0.5)/0.5 он даёт ~0.0, чтобы модель не галлюцинировала шум на пустом месте
-    cv::Mat padded{ kRecInputHeight, kRecMaxWidth, CV_8UC3,
-                   cv::Scalar(kRecPadGrayValue, kRecPadGrayValue, kRecPadGrayValue) };
-    resized.copyTo(padded(cv::Rect(0, 0, targetW, kRecInputHeight)));
-
-    // 4. Приводим пиксели из [0..255] к диапазону [-1.0..1.0] по контракту PP-OCRv5
-    cv::Mat recInput{};
-    padded.convertTo(recInput, CV_32FC3, kPixelScale);
-    cv::subtract(recInput, kRecNormMean, recInput);
-    cv::divide(recInput, kRecNormStd, recInput);
-
-    // 5. Упаковываем в 4D-тензор NCHW (1x3x48x640); swapRB = false, так как модель обучена на BGR
-    return cv::dnn::blobFromImage(recInput, 1.0, cv::Size(), cv::Scalar(), false, false);
-}
-
-
-
-
-std::string OnnxStampRecognizer::decodeCtcOutput(const cv::Mat& recOut, const std::vector<std::string>& keys)
-{
-    if(recOut.empty() || recOut.dims < kRecOutputMinDims)
-    {
-        return "";
-    }
-
-    // Размерности выхода: [0] = Batch (1), [1] = длина последовательности шагов (SeqLen), [2] = размер словаря (NumClasses)
-    const int seqLen{ recOut.size[1] };
-    const int numClasses{ recOut.size[2] };
-    const float* data{ reinterpret_cast<const float*>(recOut.data) };
-
-    std::string lineText{};
-    int prevIdx{ kCtcBlankIndex };
-
-    // Жадное CTC-декодирование (Greedy Search):
-    // на каждом временном шаге берём символ с максимальной вероятностью, отбрасываем blank-токены (индекс 0)
-    // и схлопываем подряд идущие дубликаты одного и того же символа (например, "С-С-#-Б" -> "СБ")
-    for(int t{ 0 }; t < seqLen; ++t)
-    {
-        const float* stepScores{ data + static_cast<size_t>(t) * numClasses };
-        const int maxIdx{ static_cast<int>(std::max_element(stepScores, stepScores + numClasses) - stepScores) };
-
-        if(maxIdx > kCtcBlankIndex && maxIdx != prevIdx && maxIdx < static_cast<int>(keys.size()))
-        {
-            lineText += keys.at(static_cast<size_t>(maxIdx));
-        }
-        prevIdx = maxIdx;
-    }
-
-    return lineText;
-}
-
-
-
-
-std::string OnnxStampRecognizer::recognizeCrop(cv::dnn::Net& recNet, const cv::Mat& crop, const std::vector<std::string>& keys)
-{
-    if(crop.empty() || crop.rows <= 0 || crop.cols <= 0)
-    {
-        return "";
-    }
-
-    // Подготавливаем тензор, запускаем инференс распознавателя и декодируем CTC-последовательность в текст
-    const cv::Mat recBlob{ prepareRecBlob(crop) };
-    recNet.setInput(recBlob);
-    const cv::Mat recOut{ recNet.forward() };
-
-    return decodeCtcOutput(recOut, keys);
-}
-
-
-
-
 int OnnxStampRecognizer::parseSheetNumber(const std::string& raw, bool isForm2aCell)
 {
     if(raw.find('A') != std::string::npos || raw.find("А") != std::string::npos ||
@@ -725,9 +607,9 @@ OnnxStampRecognizer::OnnxStampRecognizer(const std::filesystem::path& modelsDir)
 
         // Загружаем только детектор (DBNet) и распознаватель (PP-OCRv5).
         // Классификатор угла (cls.onnx) не используется, так как сканы чертежей имеют фиксированную ориентацию
-        m_detNet = cv::dnn::readNetFromONNX((modelsDir / "det.onnx").string());
-        m_recNet = cv::dnn::readNetFromONNX((modelsDir / "rec.onnx").string());
-
+        m_detNet = std::make_unique<cv::dnn::Net>(cv::dnn::readNetFromONNX((modelsDir / "det.onnx").string()));
+        m_recNet = std::make_unique<cv::dnn::Net>(cv::dnn::readNetFromONNX((modelsDir / "rec.onnx").string()));
+        m_keys = std::make_unique<std::vector<std::string>>();
         std::ifstream dictFile(modelsDir / "cyrillic_dict.txt");
         if(!dictFile.is_open())
         {
@@ -739,8 +621,8 @@ OnnxStampRecognizer::OnnxStampRecognizer(const std::filesystem::path& modelsDir)
         // - индекс 0 зарезервирован под служебный blank-токен ("#");
         // - далее идут 517 символов из файла словаря;
         // - последний индекс (518) — символ пробела (" "), который отсутствует в файле как отдельная строка.
-        m_keys.clear();
-        m_keys.push_back("#");
+        m_keys->clear();
+        m_keys->push_back("#");
         std::string line;
         while (std::getline(dictFile, line))
         {
@@ -750,13 +632,13 @@ OnnxStampRecognizer::OnnxStampRecognizer(const std::filesystem::path& modelsDir)
             }
             if(!line.empty())
             {
-                m_keys.push_back(line);
+                m_keys->push_back(line);
             }
         }
-        m_keys.push_back(" ");
+        m_keys->push_back(" ");
 
-        m_logger.info(std::format("[OpenCV-DNN] Loaded dictionary keys: {}\n", m_keys.size()));
-        m_initialized = (!m_detNet.empty() && !m_recNet.empty());
+        m_logger.info(std::format("[OpenCV-DNN] Loaded dictionary keys: {}\n", m_keys->size()));
+        m_initialized = (!m_detNet->empty() && !m_recNet->empty());
 
         if(m_initialized)
         {
@@ -768,37 +650,6 @@ OnnxStampRecognizer::OnnxStampRecognizer(const std::filesystem::path& modelsDir)
         m_logger.error(std::format("[OpenCV-DNN] Init exception: {}\n", e.what()));
         m_initialized = false;
     }
-}
-
-
-
-
-/**
- * Второй нейросетевой этап для уже найденных областей.
- * Для каждого stamp::TextBox вырезается изображение строки, после чего recognizeCrop()
- * запускает rec.onnx и декодирует последовательность символов. Результат
- * записывается непосредственно в boxes[i].text; координаты и score сохраняются.
- */
-void OnnxStampRecognizer::recognizeTextBoxes(const cv::Mat& bgrMat, std::vector<stamp::TextBox>& boxes)
-{
-    m_logger.debug("[OpenCV-DNN] DETECTED BLOCKS (x, y):\n");
-
-    // Проходим по всем найденным рамкам: вырезаем каждую строку и прогоняем через модель распознавания
-    for(auto& tb : boxes)
-    {
-        const cv::Mat crop{ getRotateCropImage(bgrMat, tb.box) };
-        tb.text = recognizeCrop(m_recNet, crop, m_keys);
-
-        // Логируем координаты (x, y) и распознанный текст для отладки пространственной привязки граф
-        if(!tb.text.empty())
-        {
-            m_logger.debug(std::format("  ({}, {}): {}\n", static_cast<int>(tb.box.front().x),
-                                                       static_cast<int>(tb.box.front().y),
-                                                       tb.text));
-        }
-    }
-
-    m_logger.debug("-------------------\n");
 }
 
 
@@ -1007,7 +858,8 @@ bool OnnxStampRecognizer::matchKeywordAndExtractTail(const std::string& text,
 int OnnxStampRecognizer::recognizeRegionNumber(const cv::Mat& bgrMat,
                                                const cv::Rect& roi,
                                                int minSizePx,
-                                               bool isForm2aCell)
+                                               bool isForm2aCell,
+                                               stamp::TextRecognizer& textRecognizer) const
 {
     // Безопасно пересекаем запрошенный прямоугольник с границами изображения штампа
     const cv::Rect validRoi{ roi & cv::Rect(0, 0, bgrMat.cols, bgrMat.rows) };
@@ -1046,7 +898,7 @@ int OnnxStampRecognizer::recognizeRegionNumber(const cv::Mat& bgrMat,
     cv::copyMakeBorder(cellBgr, paddedCell, 10, 10, 10, 10,
                        cv::BORDER_CONSTANT, cv::Scalar(255, 255, 255));
 
-    const std::string cellText{ recognizeCrop(m_recNet, paddedCell, m_keys) };
+    const std::string cellText{ textRecognizer.recognizeCrop(paddedCell) };
     return parseSheetNumber(cellText, isForm2aCell);
 }
 
@@ -1197,7 +1049,8 @@ void OnnxStampRecognizer::extractSheetNumbers(const cv::Mat& bgrMat,
                                               const std::vector<stamp::TextBox>& boxes,
                                               const cv::Point2f& corner,
                                               StampFormType formType,
-                                              shared::Document& doc)
+                                              shared::Document& doc,
+                                              stamp::TextRecognizer& textRecognizer)
 {
     const bool isForm2a{ formType == StampFormType::Form2a };
 
@@ -1217,7 +1070,8 @@ void OnnxStampRecognizer::extractSheetNumbers(const cv::Mat& bgrMat,
 
     recognizeSheetNumbersInCells(bgrMat, corner, formType,
                                  sheetHeaderPos, totalHeaderPos,
-                                 sheetFound, totalFound, doc);
+                                 sheetFound, totalFound, doc,
+                                 textRecognizer);
 }
 
 
@@ -1236,7 +1090,8 @@ void OnnxStampRecognizer::recognizeSheetNumbersInCells(const cv::Mat& bgrMat,
                                                        const cv::Point2f& totalHeaderPos,
                                                        bool sheetFound,
                                                        bool totalFound,
-                                                       shared::Document& doc)
+                                                       shared::Document& doc,
+                                                       stamp::TextRecognizer& textRecognizer)
 {
     constexpr int kDefaultSheetNumber{ 1 };
     const bool isForm2a{ formType == StampFormType::Form2a };
@@ -1252,7 +1107,7 @@ void OnnxStampRecognizer::recognizeSheetNumbersInCells(const cv::Mat& bgrMat,
                 kForm2aSheetCellW,
                 kForm2aSheetCellH
             };
-            const int val{ recognizeRegionNumber(bgrMat, cornerRoi, kMinForm2aCropSizePx, true) };
+            const int val{ recognizeRegionNumber(bgrMat, cornerRoi, kMinForm2aCropSizePx, true, textRecognizer) };
             if(val > kDefaultSheetNumber && val < kMaxReasonableSheetNumber)
             {
                 doc.sheet = val;
@@ -1267,7 +1122,7 @@ void OnnxStampRecognizer::recognizeSheetNumbersInCells(const cv::Mat& bgrMat,
                 kDirectBelowCropW,
                 kDirectBelowCropH
             };
-            const int val{ recognizeRegionNumber(bgrMat, belowRoi, kMinValidCropSizePx, false) };
+            const int val{ recognizeRegionNumber(bgrMat, belowRoi, kMinValidCropSizePx, false, textRecognizer) };
             if(val > 0 && val < kMaxReasonableSheetNumber)
             {
                 doc.sheet = val;
@@ -1288,7 +1143,7 @@ void OnnxStampRecognizer::recognizeSheetNumbersInCells(const cv::Mat& bgrMat,
                 kDirectRightCropW + 25,
                 kDirectRightCropH + 10
             };
-            val = recognizeRegionNumber(bgrMat, rightRoi, kMinValidCropSizePx, false);
+            val = recognizeRegionNumber(bgrMat, rightRoi, kMinValidCropSizePx, false, textRecognizer);
         }
 
         if(val <= 0 || val >= kMaxReasonableTotalSheets)
@@ -1302,7 +1157,7 @@ void OnnxStampRecognizer::recognizeSheetNumbersInCells(const cv::Mat& bgrMat,
                                      : (static_cast<int>(corner.y) - kForm2TotalCellOffsetY) };
 
             const cv::Rect totalRoi{ totalCellX, totalCellY, kForm12CellCropW, kForm12CellCropH };
-            val = recognizeRegionNumber(bgrMat, totalRoi, kMinValidCropSizePx, true);
+            val = recognizeRegionNumber(bgrMat, totalRoi, kMinValidCropSizePx, true, textRecognizer);
         }
 
         if(val > 0 && val < kMaxReasonableTotalSheets)
@@ -1351,15 +1206,17 @@ std::optional<shared::Document> OnnxStampRecognizer::recognize(const std::filesy
         }
 
         // Этап 2. DBNet находит только области текста; пустой результат останавливает конвейер.
-        stamp::TextDetector textDetector{ m_detNet };
+        stamp::TextDetector textDetector{ *m_detNet };
         auto boxes{ textDetector.detectTextBoxes(bgrMat) };
         if(boxes.empty())
         {
             return std::nullopt;
         }
 
+        stamp::TextRecognizer textRecognizer{ *m_recNet, *m_keys };
+
         // Этап 3. rec.onnx читает содержимое каждой области; строки сохраняются в boxes[].text.
-        recognizeTextBoxes(bgrMat, boxes);
+        textRecognizer.recognizeTextBoxes(bgrMat, boxes);
 
         // Этап 4. Создать результат с начальными значениями нумерации листов.
         shared::Document doc{};
@@ -1378,7 +1235,7 @@ std::optional<shared::Document> OnnxStampRecognizer::recognize(const std::filesy
 
         // Этапы 7–8. Извлечь наименование и нумерацию листов с учётом выбранной формы.
         extractProductName(boxes, *numPos, cornerPoint, formType, doc);
-        extractSheetNumbers(bgrMat, boxes, cornerPoint, formType, doc);
+        extractSheetNumbers(bgrMat, boxes, cornerPoint, formType, doc, textRecognizer);
 
         m_logger.info(std::format("[OpenCV-DNN] PARSED -> Form: {} | Number: [{}] | Name: [{}] | Sheet: {}/{}\n",
                    static_cast<int>(formType),

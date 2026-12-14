@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -15,7 +16,8 @@
 
 #include "istamp_recognizer.h"
 #include "diagnostic/logger.h"
-#include "ocr/text_box.h"
+#include "ocr/stamp_text_box.h"
+#include "ocr/stamp_text_recognizer.h"
 
 namespace pdm::infrastructure
 {
@@ -55,10 +57,10 @@ class OnnxStampRecognizer final : public shared::IStampRecognizer
 private:
     shared::diagnostic::Logger& m_logger{ shared::diagnostic::Logger::instance() };
 
-    cv::dnn::Net m_detNet;                  ///< Нейросеть детектора текстовых областей (DBNet).
+    std::unique_ptr<cv::dnn::Net> m_detNet;                  ///< Нейросеть детектора текстовых областей (DBNet).
     // cv::dnn::Net m_clsNet;               ///< Нейросеть классификатора ориентации текста.
-    cv::dnn::Net m_recNet;                  ///< Нейросеть распознавания символов в текстовых строках (CRNN/SVTR).
-    std::vector<std::string> m_keys;        ///< Словарь символов для декодирования CTC-выхода модели.
+    std::unique_ptr<cv::dnn::Net> m_recNet;                  ///< Нейросеть распознавания символов в текстовых строках (CRNN/SVTR).
+    std::unique_ptr<std::vector<std::string>> m_keys;        ///< Словарь символов для декодирования CTC-выхода модели.
     bool m_initialized{ false };            ///< Флаг успешной загрузки моделей и словаря.
     std::filesystem::path m_debugStampDir{}; ///< Путь к папке для сохранения отладочных кропов (если пуст — отладка выключена).
     std::filesystem::path m_debugLinesDir{}; ///< Путь к папке для сохранения отладочных кропов (если пуст — отладка выключена).
@@ -127,28 +129,6 @@ private:
         Form2a  ///< Последующие листы чертежей и текстовых документов (высота 15 мм, без наименования).
     };
 
-    /**
-         * @brief Подготовленное изображение штампа и координаты его правого нижнего угла в пространстве кропа.
-         */
-    struct PreparedStamp
-    {
-        cv::Mat bgrMat;                 ///< Нормализованный кроп штампа (1150x650, BGR).
-        cv::Point2f bottomRightCorner;  ///< Координаты правого нижнего угла рамки внутри bgrMat.
-    };
-
-
-
-
-
-    /**
-         * @brief Вырезает фрагмент изображения по ограничивающему прямоугольнику с защитными отступами.
-         * @param src Исходное изображение штампа.
-         * @param box Координаты вершин текстового блока.
-         * @return Вырезанное изображение текстовой строки.
-         */
-    static cv::Mat getRotateCropImage(const cv::Mat& src, const std::vector<cv::Point2f>& box);
-
-
 
     /**
          * @brief Заменяет все вхождения подстроки `from` на `to` в переданной строке.
@@ -173,15 +153,6 @@ private:
     static ParsedNumberInfo parseDecimalAndCode(const std::string& rawText);
 
     /**
-         * @brief Выполняет распознавание текста на произвольном вырезанном фрагменте изображения.
-         * @param recNet Инициализированная нейросеть распознавания текста.
-         * @param crop Вырезанное изображение строки или ячейки таблицы.
-         * @param keys Словарь символов для CTC-декодирования.
-         * @return Распознанная строка текста.
-         */
-    static std::string recognizeCrop(cv::dnn::Net& recNet, const cv::Mat& crop, const std::vector<std::string>& keys);
-
-    /**
          * @brief Извлекает целочисленный номер листа или общее количество листов из строки ячейки.
          * @param raw Распознанный текст ячейки «Лист» или «Листов».
          * @param isForm2aCell Признак узкой ячейки Формы 2а для фильтрации вертикальных линий рамки.
@@ -203,34 +174,6 @@ private:
          */
     static void detectDocumentCode(const std::string& text, pdm::shared::DocumentTypeCode& code);
 
-
-
-
-    /**
-         * @brief Распознаёт текст внутри каждого обнаруженного текстового блока штампа.
-         *
-         * @details Для каждого бокса вырезает фрагмент строки с защитными отступами,
-         * выполняет инференс нейросети распознавания и записывает результат в поле `text`.
-         *
-         * @param bgrMat Подготовленное изображение штампа в формате BGR (`CV_8UC3`).
-         * @param boxes Вектор текстовых блоков с координатами рамок для заполнения распознанным текстом.
-         */
-    void recognizeTextBoxes(const cv::Mat& bgrMat, std::vector<stamp::TextBox>& boxes);
-
-    /**
-         * @brief Масштабирует фрагмент текстовой строки с сохранением пропорций и формирует входной 4D-тензор для `rec.onnx`.
-         * @param crop Вырезанное изображение текстовой строки в формате BGR (`CV_8UC3`).
-         * @return 4D-тензор в формате NCHW (`1x3x48x640`) с нормализацией в диапазон `[-1.0..1.0]`.
-         */
-    static cv::Mat prepareRecBlob(const cv::Mat& crop);
-
-    /**
-         * @brief Выполняет жадное CTC-декодирование выходного тензора нейросети распознавания в строку текста.
-         * @param recOut Выходной 3D-тензор модели `rec.onnx` размерности `[1, SeqLen, NumClasses]`.
-         * @param keys Словарь символов, где индекс `0` соответствует служебному blank-токену.
-         * @return Декодированная строка текста.
-         */
-    static std::string decodeCtcOutput(const cv::Mat& recOut, const std::vector<std::string>& keys);
 
     /**
          * @brief Находит основной децимальный номер документа и заполняет поля `number` и `code` в `doc`.
@@ -306,7 +249,8 @@ private:
                              const std::vector<stamp::TextBox>& boxes,
                              const cv::Point2f& corner,
                              StampFormType formType,
-                             shared::Document& doc);
+                             shared::Document& doc,
+                             stamp::TextRecognizer& textRecognizer);
 
     /**
          * @brief Выполняет прямое распознавание ячеек листа и общего количества листов по координатам штампа.
@@ -326,7 +270,8 @@ private:
                                       const cv::Point2f& totalHeaderPos,
                                       bool sheetFound,
                                       bool totalFound,
-                                      shared::Document& doc);
+                                      shared::Document& doc,
+                                      stamp::TextRecognizer& textRecognizer);
 
     /**
          * @brief Вырезает заданную прямоугольную область штампа и распознаёт в ней число.
@@ -339,7 +284,8 @@ private:
     int recognizeRegionNumber(const cv::Mat& bgrMat,
                               const cv::Rect& roi,
                               int minSizePx,
-                              bool isForm2aCell);
+                              bool isForm2aCell,
+                              stamp::TextRecognizer& textRecognizer) const;
 
 
     /**
@@ -427,26 +373,6 @@ private:
     // Параметры морфологического поиска правого нижнего угла рамки штампа
     constexpr static int kCornerPadRightPx{ 45 };           ///< Запас вправо от найденного угла штампа при вырезке.
     constexpr static int kCornerPadBottomPx{ 135 };          ///< Запас вниз от найденного угла (чтобы захватить строку «Формат»).
-
-     constexpr static double kPixelScale{ 1.0 / 255.0 };
-
-    // Параметры предобработки и тензора для модели распознавания текста PP-OCRv5 (rec.onnx)
-    constexpr static int kRecInputHeight{ 48 };            ///< Фиксированная высота входного тензора (1x3x48x640).
-    constexpr static int kRecMaxWidth{ 640 };              ///< Максимальная ширина входного тензора (1x3x48x640).
-    constexpr static int kRecMinWidth{ 8 };                ///< Минимальная ширина строки после масштабирования (защита узких цифр).
-    constexpr static unsigned char kRecPadGrayValue{ 128 };///< Нейтральный серый цвет (128 -> ~0.0 после нормализации) для правого поля.
-    static inline const cv::Scalar kRecNormMean{ 0.5, 0.5, 0.5 }; ///< Среднее значение для симметричной нормализации [-1..1] в PP-OCRv5.
-    static inline const cv::Scalar kRecNormStd{ 0.5, 0.5, 0.5 };  ///< Стандартное отклонение для симметричной нормализации в PP-OCRv5.
-    constexpr static int kRecOutputMinDims{ 3 };           ///< Ожидаемое число измерений выходного тензора [Batch, SeqLen, NumClasses].
-    constexpr static int kCtcBlankIndex{ 0 };              ///< Индекс служебного blank-токена ("#") в словаре CTC.
-
-
-    // Защитные отступы (в пикселях) при вырезке текстовой строки перед распознаванием:
-    // большой отступ слева компенсирует тесную обрезку первой заглавной буквы ("Б", "О", "Щ") детектором DBNet
-    constexpr static int kCropPadLeftPx{ 10 };   ///< Запас слева от найденного бокса (в пикселях).
-    constexpr static int kCropPadRightPx{ 16 };  ///< Запас справа от найденного бокса (в пикселях).
-    constexpr static int kCropPadTopPx{ 4 };     ///< Запас сверху над строкой (в пикселях).
-    constexpr static int kCropPadBottomPx{ 4 };  ///< Запас снизу под строкой (в пикселях).
 
     // Геометрические пороги поиска многострочного наименования изделия относительно децимального номера (ГОСТ 2.104)
     constexpr static float kNameSearchTopOffsetPx{ 25.0f };        ///< Минимальный отступ вниз от Y номера (чтобы не захватить сам номер).

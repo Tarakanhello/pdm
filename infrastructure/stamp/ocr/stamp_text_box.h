@@ -1,5 +1,5 @@
-#ifndef TEXT_BOX_H
-#define TEXT_BOX_H
+#ifndef STAMP_TEXT_BOX_H
+#define STAMP_TEXT_BOX_H
 
 #include <string>
 #include <vector>
@@ -8,6 +8,7 @@
 
 namespace pdm::infrastructure::stamp
 {
+
     /**
      * @brief Описывает обнаруженный текстовый блок в области штампа.
      */
@@ -17,5 +18,6 @@ namespace pdm::infrastructure::stamp
         float score{ 0.0f };            ///< Средняя уверенность детектора для данного контура.
         std::string text;               ///< Распознанный текст внутри блока.
     };
+
 } // namespace pdm::infrastructure::stamp
-#endif // TEXT_BOX_H
+#endif // STAMP_TEXT_BOX_H

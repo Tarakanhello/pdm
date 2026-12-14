@@ -1,4 +1,4 @@
-#include "text_detector.h"
+#include "stamp_text_detector.h"
 
 
 #include <clipper.hpp>

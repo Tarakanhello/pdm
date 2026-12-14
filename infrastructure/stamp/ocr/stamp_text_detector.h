@@ -1,15 +1,14 @@
-#ifndef TEXT_DETECTOR_H
-#define TEXT_DETECTOR_H
+#ifndef STAMP_TEXT_DETECTOR_H
+#define STAMP_TEXT_DETECTOR_H
 
-#include <filesystem>
+#include <memory>
 #include <vector>
 
 #include <opencv2/core/mat.hpp>
 #include <opencv2/core/utils/logger.hpp>
 #include <opencv2/dnn.hpp>
 
-#include "diagnostic/logger.h"
-#include "text_box.h"
+#include "stamp_text_box.h"
 
 
 namespace pdm::infrastructure::stamp
@@ -18,7 +17,7 @@ namespace pdm::infrastructure::stamp
 class TextDetector final
 {
 private:
-    cv::dnn::Net m_detNet;                  ///< Нейросеть детектора текстовых областей (DBNet).
+    cv::dnn::Net& m_detNet;                  ///< Нейросеть детектора текстовых областей (DBNet).
 
     // Фиксированные размеры входных тензоров ONNX-моделей (PaddleOCR)
     int m_detInputWidth{ 1024 };   ///< Ширина входа детектора det.onnx (1x3x1024x1024).
@@ -40,7 +39,7 @@ private:
     constexpr static std::size_t m_minContourPoints{ 4 };        ///< Минимум 4 вершины для образования прямоугольной рамки текста.
 
 public:
-    explicit TextDetector(const cv::dnn::Net& detNet,
+    explicit TextDetector(cv::dnn::Net& detNet,
                           int detInputWidth = 1024,
                           int detInputHeight = 1024,
                           double pixelScale = 1.0 / 255.0,
@@ -113,4 +112,4 @@ private:
 
 } // end namespace pdm::infrastructure::stamp
 
-#endif // TEXT_DETECTOR_H
+#endif // STAMP_TEXT_DETECTOR_H
