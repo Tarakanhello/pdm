@@ -16,8 +16,13 @@ namespace pdm::infrastructure::stamp
  * затем m_detNet.forward() выдаёт карту вероятностей. findTextBoxes()
  * превращает эту карту в геометрические TextBox. Сами строки здесь не читаются.
  */
-std::vector<TextBox> TextDetector::detectTextBoxes(const cv::Mat& bgrMat)
+std::vector<TextBox> TextDetector::detectTextBoxes(const cv::Mat& bgrMat) const
 {
+    if(!isReady())
+    {
+        return {};
+    }
+
     // 1. Приводим штамп к фиксированному размеру 1024x1024 и переводим пиксели из [0..255] в [0.0..1.0]
     cv::Mat rgbMat{};
     cv::cvtColor(bgrMat, rgbMat, cv::COLOR_BGR2RGB);
@@ -32,10 +37,10 @@ std::vector<TextBox> TextDetector::detectTextBoxes(const cv::Mat& bgrMat)
 
     // 3. Преобразуем матрицу из формата HWC в 4D-тензор NCHW (1x3x1024x1024) и меняем BGR -> RGB (swapRB = true)
     cv::Mat detBlob{ cv::dnn::blobFromImage(detInput, 1.0, cv::Size(), cv::Scalar(), false, false) };
-    m_detNet.setInput(detBlob);
+    m_detNet->setInput(detBlob);
 
     // 4. Выполняем прямой проход нейросети, получая карту вероятностей текста размером 1024x1024
-    cv::Mat detOut{ m_detNet.forward() };
+    cv::Mat detOut{ m_detNet->forward() };
     if(detOut.empty() || detOut.total() < static_cast<size_t>(m_detInputHeight) * m_detInputWidth)
     {
         shared::diagnostic::Logger::instance().error("[OpenCV-DNN] ERROR: Invalid detOut shape!\n");
@@ -52,7 +57,7 @@ std::vector<TextBox> TextDetector::detectTextBoxes(const cv::Mat& bgrMat)
 
 
 
-std::vector<TextBox> TextDetector::findTextBoxes(const cv::Mat& probMap, float scaleX, float scaleY)
+std::vector<TextBox> TextDetector::findTextBoxes(const cv::Mat& probMap, float scaleX, float scaleY) const
 {
     // 1. Бинаризуем карту вероятностей: пиксели выше boxThresh (0.3) становятся белыми (текст)
     cv::Mat bitMap{};
@@ -91,7 +96,7 @@ std::vector<TextBox> TextDetector::findTextBoxes(const cv::Mat& probMap, float s
 std::optional<TextBox> TextDetector::
     contourToTextBox(const std::vector<cv::Point>& contour,
                      const cv::Mat& probMap,
-                     float scaleX, float scaleY)
+                     float scaleX, float scaleY) const
 {
     if(contour.size() < m_minContourPoints)
     {
@@ -162,7 +167,7 @@ std::optional<TextBox> TextDetector::
 
 
 
-std::vector<cv::Point2f> TextDetector::unclipBox(const std::vector<cv::Point2f>& box)
+std::vector<cv::Point2f> TextDetector::unclipBox(const std::vector<cv::Point2f>& box) const
 {
     // 1. Вычисляем площадь и периметр сжатого контура DBNet (защищаемся от деления на ноль)
     double area{ std::abs(cv::contourArea(box)) };

@@ -585,6 +585,43 @@ void OnnxStampRecognizer::detectDocumentCode(const std::string& text, pdm::share
 
 
 
+std::vector<std::string> OnnxStampRecognizer::loadDictionary(const std::filesystem::path& path) const
+{
+    std::vector<std::string> keys;
+    std::ifstream dictFile(path);
+    if(!dictFile.is_open())
+    {
+        m_logger.error("[OpenCV-DNN] ERROR: Cannot open cyrillic_dict.txt!\n");
+        return keys;
+    }
+
+    // Формируем словарь символов для CTC-декодирования строго по контракту PaddleOCR:
+    // - индекс 0 зарезервирован под служебный blank-токен ("#");
+    // - далее идут 517 символов из файла словаря;
+    // - последний индекс (518) — символ пробела (" "), который отсутствует в файле как отдельная строка.
+    keys.push_back("#");
+    std::string line;
+    while (std::getline(dictFile, line))
+    {
+        while (!line.empty() && (line.back() == '\r' || line.back() == '\n'))
+        {
+            line.pop_back();
+        }
+        if(!line.empty())
+        {
+            keys.push_back(line);
+        }
+    }
+    keys.push_back(" ");
+
+    m_logger.info(std::format("[OpenCV-DNN] Loaded dictionary keys: {}\n", keys.size()));
+
+    return keys;
+}
+
+
+
+
 /**
  * Инициализация выполняется один раз на экземпляр распознавателя.
  * Здесь загружаются две независимые ONNX-модели и словарь символов:
@@ -607,43 +644,20 @@ OnnxStampRecognizer::OnnxStampRecognizer(const std::filesystem::path& modelsDir)
 
         // Загружаем только детектор (DBNet) и распознаватель (PP-OCRv5).
         // Классификатор угла (cls.onnx) не используется, так как сканы чертежей имеют фиксированную ориентацию
-        m_detNet = std::make_unique<cv::dnn::Net>(cv::dnn::readNetFromONNX((modelsDir / "det.onnx").string()));
-        m_recNet = std::make_unique<cv::dnn::Net>(cv::dnn::readNetFromONNX((modelsDir / "rec.onnx").string()));
-        m_keys = std::make_unique<std::vector<std::string>>();
-        std::ifstream dictFile(modelsDir / "cyrillic_dict.txt");
-        if(!dictFile.is_open())
-        {
-            m_logger.error("[OpenCV-DNN] ERROR: Cannot open cyrillic_dict.txt!\n");
-            return;
-        }
+        auto detNet{ std::make_unique<cv::dnn::Net>(cv::dnn::readNetFromONNX((modelsDir / "det.onnx").string())) };
+        auto recNet{ std::make_unique<cv::dnn::Net>(cv::dnn::readNetFromONNX((modelsDir / "rec.onnx").string())) };
+        auto keys{ loadDictionary(modelsDir / "cyrillic_dict.txt") };
 
-        // Формируем словарь символов для CTC-декодирования строго по контракту PaddleOCR:
-        // - индекс 0 зарезервирован под служебный blank-токен ("#");
-        // - далее идут 517 символов из файла словаря;
-        // - последний индекс (518) — символ пробела (" "), который отсутствует в файле как отдельная строка.
-        m_keys->clear();
-        m_keys->push_back("#");
-        std::string line;
-        while (std::getline(dictFile, line))
-        {
-            while (!line.empty() && (line.back() == '\r' || line.back() == '\n'))
-            {
-                line.pop_back();
-            }
-            if(!line.empty())
-            {
-                m_keys->push_back(line);
-            }
-        }
-        m_keys->push_back(" ");
-
-        m_logger.info(std::format("[OpenCV-DNN] Loaded dictionary keys: {}\n", m_keys->size()));
-        m_initialized = (!m_detNet->empty() && !m_recNet->empty());
+        m_initialized = (!detNet->empty() && !recNet->empty() && !keys.empty());
 
         if(m_initialized)
         {
             m_logger.info("[OpenCV-DNN] ONNX models loaded successfully!\n");
         }
+
+        m_ocr = std::make_unique<stamp::OcrEngine>(
+            std::make_unique<stamp::TextDetector>(std::move(detNet)),
+            std::make_unique<stamp::TextRecognizer>(std::move(recNet), std::move(keys)));
     }
     catch (const std::exception& e)
     {
@@ -1206,17 +1220,12 @@ std::optional<shared::Document> OnnxStampRecognizer::recognize(const std::filesy
         }
 
         // Этап 2. DBNet находит только области текста; пустой результат останавливает конвейер.
-        stamp::TextDetector textDetector{ *m_detNet };
-        auto boxes{ textDetector.detectTextBoxes(bgrMat) };
+        // Этап 3. rec.onnx читает содержимое каждой области; строки сохраняются в boxes[].text.
+        auto boxes{ m_ocr->run(bgrMat) };
         if(boxes.empty())
         {
             return std::nullopt;
         }
-
-        stamp::TextRecognizer textRecognizer{ *m_recNet, *m_keys };
-
-        // Этап 3. rec.onnx читает содержимое каждой области; строки сохраняются в boxes[].text.
-        textRecognizer.recognizeTextBoxes(bgrMat, boxes);
 
         // Этап 4. Создать результат с начальными значениями нумерации листов.
         shared::Document doc{};
@@ -1235,7 +1244,7 @@ std::optional<shared::Document> OnnxStampRecognizer::recognize(const std::filesy
 
         // Этапы 7–8. Извлечь наименование и нумерацию листов с учётом выбранной формы.
         extractProductName(boxes, *numPos, cornerPoint, formType, doc);
-        extractSheetNumbers(bgrMat, boxes, cornerPoint, formType, doc, textRecognizer);
+        extractSheetNumbers(bgrMat, boxes, cornerPoint, formType, doc, m_ocr->recognizer());
 
         m_logger.info(std::format("[OpenCV-DNN] PARSED -> Form: {} | Number: [{}] | Name: [{}] | Sheet: {}/{}\n",
                    static_cast<int>(formType),

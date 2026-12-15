@@ -15,9 +15,14 @@ namespace pdm::infrastructure::stamp
  * запускает rec.onnx и декодирует последовательность символов. Результат
  * записывается непосредственно в boxes[i].text; координаты и score сохраняются.
  */
-void TextRecognizer::recognizeTextBoxes(const cv::Mat& bgrMat, std::vector<stamp::TextBox>& boxes)
+void TextRecognizer::recognizeTextBoxes(const cv::Mat& bgrMat, std::vector<stamp::TextBox>& boxes) const
 {
     shared::diagnostic::Logger::instance().debug("[OpenCV-DNN] DETECTED BLOCKS (x, y):\n");
+
+    if(boxes.empty())
+    {
+        shared::diagnostic::Logger::instance().info("TextRecognizer::recognizeTextBoxes: boxes are empty\n");
+    }
 
     // Проходим по всем найденным рамкам: вырезаем каждую строку и прогоняем через модель распознавания
     for(auto& tb : boxes)
@@ -40,7 +45,7 @@ void TextRecognizer::recognizeTextBoxes(const cv::Mat& bgrMat, std::vector<stamp
 
 
 
-cv::Mat TextRecognizer::getCropImage(const cv::Mat& src, const std::vector<cv::Point2f>& box)
+cv::Mat TextRecognizer::getCropImage(const cv::Mat& src, const std::vector<cv::Point2f>& box) const
 {
     cv::Rect rect{ cv::boundingRect(box) };
 
@@ -64,8 +69,10 @@ cv::Mat TextRecognizer::getCropImage(const cv::Mat& src, const std::vector<cv::P
 
 
 
-std::string TextRecognizer::recognizeCrop(const cv::Mat& crop)
+std::string TextRecognizer::recognizeCrop(const cv::Mat& crop) const
 {
+    check();
+
     if(crop.empty() || crop.rows <= 0 || crop.cols <= 0)
     {
         return "";
@@ -73,8 +80,8 @@ std::string TextRecognizer::recognizeCrop(const cv::Mat& crop)
 
     // Подготавливаем тензор, запускаем инференс распознавателя и декодируем CTC-последовательность в текст
     const cv::Mat recBlob{ prepareRecBlob(crop) };
-    m_recNet.setInput(recBlob);
-    const cv::Mat recOut{ m_recNet.forward() };
+    m_recNet->setInput(recBlob);
+    const cv::Mat recOut{ m_recNet->forward() };
 
     return decodeCtcOutput(recOut);
 }
@@ -82,7 +89,7 @@ std::string TextRecognizer::recognizeCrop(const cv::Mat& crop)
 
 
 
-cv::Mat TextRecognizer::prepareRecBlob(const cv::Mat& crop)
+cv::Mat TextRecognizer::prepareRecBlob(const cv::Mat& crop) const
 {
     // 1. Вычисляем ширину с сохранением пропорций текста (высота всегда фиксирована — 48 px)
     const float aspectRatio{ static_cast<float>(crop.cols) / static_cast<float>(crop.rows) };
@@ -112,7 +119,7 @@ cv::Mat TextRecognizer::prepareRecBlob(const cv::Mat& crop)
 
 
 
-std::string TextRecognizer::decodeCtcOutput(const cv::Mat& recOut)
+std::string TextRecognizer::decodeCtcOutput(const cv::Mat& recOut) const
 {
     if(recOut.empty() || recOut.dims < m_recOutputMinDims)
     {

@@ -18,6 +18,7 @@
 #include "diagnostic/logger.h"
 #include "ocr/stamp_text_box.h"
 #include "ocr/stamp_text_recognizer.h"
+#include "ocr/stamp_ocr_engine.h"
 
 namespace pdm::infrastructure
 {
@@ -57,19 +58,17 @@ class OnnxStampRecognizer final : public shared::IStampRecognizer
 private:
     shared::diagnostic::Logger& m_logger{ shared::diagnostic::Logger::instance() };
 
-    std::unique_ptr<cv::dnn::Net> m_detNet;                  ///< Нейросеть детектора текстовых областей (DBNet).
-    // cv::dnn::Net m_clsNet;               ///< Нейросеть классификатора ориентации текста.
-    std::unique_ptr<cv::dnn::Net> m_recNet;                  ///< Нейросеть распознавания символов в текстовых строках (CRNN/SVTR).
-    std::unique_ptr<std::vector<std::string>> m_keys;        ///< Словарь символов для декодирования CTC-выхода модели.
+    std::unique_ptr<stamp::OcrEngine> m_ocr;
+
     bool m_initialized{ false };            ///< Флаг успешной загрузки моделей и словаря.
     std::filesystem::path m_debugStampDir{}; ///< Путь к папке для сохранения отладочных кропов (если пуст — отладка выключена).
     std::filesystem::path m_debugLinesDir{}; ///< Путь к папке для сохранения отладочных кропов (если пуст — отладка выключена).
 
 public:
     /**
-         * @brief Конструктор, инициализирующий ONNX-модели и словарь символов из указанной директории.
-         * @param modelsDir Путь к каталогу с файлами `det.onnx`, `rec.onnx` и `cyrillic_dict.txt`.
-         */
+     * @brief Конструктор, инициализирующий ONNX-модели и словарь символов из указанной директории.
+     * @param modelsDir Путь к каталогу с файлами `det.onnx`, `rec.onnx` и `cyrillic_dict.txt`.
+     */
     explicit OnnxStampRecognizer(const std::filesystem::path& modelsDir);
     ~OnnxStampRecognizer() override = default;
 
@@ -109,7 +108,6 @@ public:
                         bool saveLines = false) override;
 
 private:
-
     /**
          * @brief Результат разбора строки с децимальным номером и кодом документа.
          */
@@ -128,6 +126,8 @@ private:
         Form2,  ///< Первый лист спецификации и текстовых документов (высота 40 мм).
         Form2a  ///< Последующие листы чертежей и текстовых документов (высота 15 мм, без наименования).
     };
+
+    std::vector<std::string> loadDictionary(const std::filesystem::path& path) const;
 
 
     /**

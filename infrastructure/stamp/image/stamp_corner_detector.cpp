@@ -39,7 +39,7 @@ std::optional<cv::Point> StampCornerDetector::findRightCornerOfStamp(const cv::M
     const cv::Mat zone{ fullGray(cv::Rect(offsetX, offsetY, zoneW, zoneH)) };
 
     // 2. Адаптивно отсекаем чёрные поля сканера только у самой кромки листа:
-    //    как только встретили 6 подряд светлых столбцов/строк — останавливаемся
+    //    как только встретили 3 подряд светлых столбцов/строк — останавливаемся
     int searchRight{ zoneW - 1 };
     int cleanStreakX{ 0 };
     for(int x{ zoneW - 1 }; x > std::max(zoneW / 2, zoneW - m_maxBorderScanPx); --x)
@@ -50,7 +50,7 @@ std::optional<cv::Point> StampCornerDetector::findRightCornerOfStamp(const cv::M
             searchRight = x - 6;
             cleanStreakX = 0;
         }
-        else if(++cleanStreakX >= 6 && searchRight < zoneW - 1)
+        else if(++cleanStreakX >= 3 && searchRight < zoneW - 1)
         {
             break;
         }
@@ -66,7 +66,7 @@ std::optional<cv::Point> StampCornerDetector::findRightCornerOfStamp(const cv::M
             searchBottom = y - 6;
             cleanStreakY = 0;
         }
-        else if(++cleanStreakY >= 6 && searchBottom < zoneH - 1)
+        else if(++cleanStreakY >= 3 && searchBottom < zoneH - 1)
         {
             break;
         }

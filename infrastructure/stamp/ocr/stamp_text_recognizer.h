@@ -3,6 +3,7 @@
 
 #include <memory>
 #include <vector>
+#include <utility>
 
 #include <opencv2/dnn.hpp>
 #include <opencv2/core/mat.hpp>
@@ -16,8 +17,8 @@ namespace pdm::infrastructure::stamp
 class TextRecognizer final
 {
 private:
-    cv::dnn::Net& m_recNet;                  ///< Нейросеть распознавания символов в текстовых строках (CRNN/SVTR).
-    std::vector<std::string>& m_keys;        ///< Словарь символов для декодирования CTC-выхода модели.
+    std::unique_ptr<cv::dnn::Net> m_recNet; ///< Нейросеть распознавания символов в текстовых строках (CRNN/SVTR).
+    std::vector<std::string> m_keys;        ///< Словарь символов для декодирования CTC-выхода модели.
 
     // Защитные отступы (в пикселях) при вырезке текстовой строки перед распознаванием:
     // большой отступ слева компенсирует тесную обрезку первой заглавной буквы ("Б", "О", "Щ") детектором DBNet
@@ -39,8 +40,8 @@ private:
     double m_pixelScale{ 1.0 / 255.0 };
 
 public:
-    explicit TextRecognizer(cv::dnn::Net& recNet,
-                            std::vector<std::string>& keys,
+    explicit TextRecognizer(std::unique_ptr<cv::dnn::Net> recNet,
+                            std::vector<std::string> keys,
                             int cropPadLeftPx = 10,
                             int cropPadRightPx = 16,
                             int cropPadTopPx = 4,
@@ -54,8 +55,8 @@ public:
                             int recOutputMinDims = 3,
                             int ctcBlankIndex = 0,
                             double pixelScale = 1.0 / 255.0)
-        : m_recNet{ recNet }
-        , m_keys{ keys }
+        : m_recNet{ std::move(recNet) }
+        , m_keys{ std::move(keys) }
         , m_cropPadLeftPx{ cropPadLeftPx }
         , m_cropPadRightPx{ cropPadRightPx }
         , m_cropPadTopPx{ cropPadTopPx }
@@ -79,14 +80,18 @@ public:
      * @param bgrMat Подготовленное изображение штампа в формате BGR (`CV_8UC3`).
      * @param boxes Вектор текстовых блоков с координатами рамок для заполнения распознанным текстом.
      */
-    void recognizeTextBoxes(const cv::Mat& bgrMat, std::vector<stamp::TextBox>& boxes);
+    void recognizeTextBoxes(const cv::Mat& bgrMat, std::vector<stamp::TextBox>& boxes) const;
 
     /**
      * @brief Выполняет распознавание текста на произвольном вырезанном фрагменте изображения.
      * @param crop Вырезанное изображение строки или ячейки таблицы.
      * @return Распознанная строка текста.
      */
-    std::string recognizeCrop(const cv::Mat& crop);
+    std::string recognizeCrop(const cv::Mat& crop) const;
+
+    bool isReady() const noexcept { return m_recNet != nullptr && !m_recNet->empty() && !m_keys.empty(); }
+
+    void check() const { if(!isReady()) throw std::runtime_error("pdm::infrastructure::stamp::TextRecognizer: m_recNet or m_keys are empty");}
 
 private:
     /**
@@ -95,21 +100,21 @@ private:
      * @param box Координаты вершин текстового блока.
      * @return Вырезанное изображение текстовой строки.
      */
-    cv::Mat getCropImage(const cv::Mat& src, const std::vector<cv::Point2f>& box);
+    cv::Mat getCropImage(const cv::Mat& src, const std::vector<cv::Point2f>& box) const;
 
     /**
      * @brief Масштабирует фрагмент текстовой строки с сохранением пропорций и формирует входной 4D-тензор для `rec.onnx`.
      * @param crop Вырезанное изображение текстовой строки в формате BGR (`CV_8UC3`).
      * @return 4D-тензор в формате NCHW (`1x3x48x640`) с нормализацией в диапазон `[-1.0..1.0]`.
      */
-    cv::Mat prepareRecBlob(const cv::Mat& crop);
+    cv::Mat prepareRecBlob(const cv::Mat& crop) const;
 
     /**
      * @brief Выполняет жадное CTC-декодирование выходного тензора нейросети распознавания в строку текста.
      * @param recOut Выходной 3D-тензор модели `rec.onnx` размерности `[1, SeqLen, NumClasses]`.
      * @return Декодированная строка текста.
      */
-    std::string decodeCtcOutput(const cv::Mat& recOut);
+    std::string decodeCtcOutput(const cv::Mat& recOut) const;
 };
 
 } // end namespace pdm::infrastructure::stamp

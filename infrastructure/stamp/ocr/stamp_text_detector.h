@@ -3,6 +3,7 @@
 
 #include <memory>
 #include <vector>
+#include <utility>
 
 #include <opencv2/core/mat.hpp>
 #include <opencv2/core/utils/logger.hpp>
@@ -17,7 +18,7 @@ namespace pdm::infrastructure::stamp
 class TextDetector final
 {
 private:
-    cv::dnn::Net& m_detNet;                  ///< Нейросеть детектора текстовых областей (DBNet).
+    std::unique_ptr<cv::dnn::Net> m_detNet;                  ///< Нейросеть детектора текстовых областей (DBNet).
 
     // Фиксированные размеры входных тензоров ONNX-моделей (PaddleOCR)
     int m_detInputWidth{ 1024 };   ///< Ширина входа детектора det.onnx (1x3x1024x1024).
@@ -39,7 +40,7 @@ private:
     constexpr static std::size_t m_minContourPoints{ 4 };        ///< Минимум 4 вершины для образования прямоугольной рамки текста.
 
 public:
-    explicit TextDetector(cv::dnn::Net& detNet,
+    explicit TextDetector(std::unique_ptr<cv::dnn::Net> detNet,
                           int detInputWidth = 1024,
                           int detInputHeight = 1024,
                           double pixelScale = 1.0 / 255.0,
@@ -51,7 +52,7 @@ public:
                           float minRawBoxSizePx = 3.0f,
                           float minUnclippedBoxSizePx = 5.0f,
                           float sameLineThresholdPx = 12.0f)
-        : m_detNet{ detNet }
+        : m_detNet{ std::move(detNet) }
         , m_detInputWidth{ detInputWidth }
         , m_detInputHeight{ detInputHeight }
         , m_pixelScale{ pixelScale }
@@ -70,8 +71,11 @@ public:
      * @param bgrMat Изображение штампа в формате BGR (`CV_8UC3`).
      * @return Вектор найденных текстовых боксов в координатах исходного `bgrMat` или пустой вектор при ошибке.
      */
-    std::vector<TextBox> detectTextBoxes(const cv::Mat& bgrMat);
+    std::vector<TextBox> detectTextBoxes(const cv::Mat& bgrMat) const;
 
+    bool isReady() const noexcept { return m_detNet != nullptr && !m_detNet->empty(); }
+
+    void check() const { if(!isReady()) throw std::runtime_error("pdm::infrastructure::stamp::TextDetector: m_detNet is nullptr"); }
 
 private:
     /**
@@ -81,7 +85,7 @@ private:
      * @param scaleY Коэффициент масштабирования координат по оси Y к исходному кропу.
      * @return Отсортированный сверху вниз и слева направо список текстовых блоков.
      */
-    std::vector<TextBox> findTextBoxes(const cv::Mat& probMap, float scaleX, float scaleY);
+    std::vector<TextBox> findTextBoxes(const cv::Mat& probMap, float scaleX, float scaleY) const;
 
     /**
      * @brief Преобразует отдельный контур с карты вероятностей в текстовый блок, если он проходит пороги качества.
@@ -93,14 +97,14 @@ private:
      */
     std::optional<TextBox> contourToTextBox(const std::vector<cv::Point>& contour,
                                             const cv::Mat& probMap,
-                                            float scaleX, float scaleY);
+                                            float scaleX, float scaleY) const ;
 
     /**
      * @brief Расширяет контур текстового блока наружу для компенсации сжатия при обучении DBNet.
      * @param box Исходные координаты вершин полигона.
      * @return Вектор координат расширенного полигона.
      */
-    std::vector<cv::Point2f> unclipBox(const std::vector<cv::Point2f>& box);
+    std::vector<cv::Point2f> unclipBox(const std::vector<cv::Point2f>& box) const;
 
     /**
      * @brief Упорядочивает 4 точки прямоугольника по часовой стрелке начиная с левого верхнего угла.
