@@ -5,11 +5,8 @@
 #include <cctype>
 #include <cmath>
 #include <fstream>
-#include <functional>
-#include <iostream>
 #include <memory>
 #include <regex>
-#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -20,8 +17,6 @@
 
 #include <clipper.hpp>
 
-#include "image.h"
-#include "path_utils.h"
 
 #include "stamp_corner_detector.h"
 #include "stamp_image_preparer.h"
@@ -519,11 +514,6 @@ void OnnxStampRecognizer::extractProductName(const std::vector<stamp::TextBox>& 
         doc.name += nameParts[i].second;
     }
 }
-
-
-
-
-
 
 
 
