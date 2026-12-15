@@ -6,6 +6,7 @@ add_library(stamp STATIC
 add_subdirectory(image)
 add_subdirectory(ocr)
 add_subdirectory(parsing)
+add_subdirectory(utils)
 
 target_include_directories(stamp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
@@ -15,7 +16,8 @@ target_link_libraries(stamp
 	PRIVATE
 	        stamp_image
 		stamp_ocr
-		spamp_parsing
+		stamp_parsing
+		stamp_utils
 		rapidocr
 		utilities
 )

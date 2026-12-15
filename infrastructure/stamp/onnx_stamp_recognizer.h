@@ -130,20 +130,9 @@ private:
     std::vector<std::string> loadDictionary(const std::filesystem::path& path) const;
 
 
-    /**
-         * @brief Заменяет все вхождения подстроки `from` на `to` в переданной строке.
-         * @param s Изменяемая строка.
-         * @param from Искомая подстрока.
-         * @param to Подстрока замены.
-         */
-    static void replaceAll(std::string& s, std::string_view from, std::string_view to);
 
-    /**
-         * @brief Очищает распознанное наименование изделия от латинских двойников и типовых ошибок OCR.
-         * @param s Сырая строка наименования.
-         * @return Нормализованное кириллическое наименование.
-         */
-    static std::string cleanRussianName(std::string s);
+
+
 
     /**
          * @brief Извлекает децимальный номер, литеру исполнения и код документа из распознанной строки.
@@ -152,20 +141,9 @@ private:
          */
     static ParsedNumberInfo parseDecimalAndCode(const std::string& rawText);
 
-    /**
-         * @brief Извлекает целочисленный номер листа или общее количество листов из строки ячейки.
-         * @param raw Распознанный текст ячейки «Лист» или «Листов».
-         * @param isForm2aCell Признак узкой ячейки Формы 2а для фильтрации вертикальных линий рамки.
-         * @return Распознанное число больше нуля или `0`, если значение невалидно.
-         */
-    static int parseSheetNumber(const std::string& raw, bool isForm2aCell = false);
 
-    /**
-         * @brief Проверяет, является ли строка служебной надписью штампа или рамки, не относящейся к наименованию.
-         * @param s Проверяемая строка текста.
-         * @return `true`, если строка содержит стоп-слово и должна быть проигнорирована.
-         */
-    static bool isStopWord(const std::string& s);
+
+
 
     /**
          * @brief Определяет код документа (СБ, ТУ и др.) по текстовой строке, если он ещё не установлен.
@@ -216,21 +194,7 @@ private:
                                    StampFormType formType,
                                    shared::Document& doc);
 
-    /**
-         * @brief Проверяет наличие одного из ключевых слов в строке и извлекает число из её остатка.
-         *
-         * @details Используется для поиска заголовков граф «Лист» и «Листов» (с учётом типовых
-         * OCR-искажений) и одновременного извлечения цифры, если детектор объединил слово
-         * заголовка и значение в один текстовый блок (например, `"Листов 1"`).
-         *
-         * @param text Распознанный текст проверяемого блока.
-         * @param keywords Набор допустимых вариантов написания ключевого слова.
-         * @param outTrailingNumber Выходной параметр для числа, извлечённого после ключевого слова (или `0`, если числа нет).
-         * @return `true`, если одно из ключевых слов найдено в строке; иначе `false`.
-         */
-    static bool matchKeywordAndExtractTail(const std::string& text,
-                                           std::span<const std::string_view> keywords,
-                                           int& outTrailingNumber);
+
 
     /**
          * @brief Определяет номер текущего листа и общее количество листов документа.
@@ -355,19 +319,9 @@ private:
                                                   bool isForm2aCell,
                                                   int maxValidValue);
 
-    /**
-         * @brief Удаляет указанные символы с начала и конца переданной строки на месте.
-         * @param s Изменяемая строка.
-         * @param chars Набор символов для удаления (по умолчанию — пробелы).
-         */
-    static void trimInPlace(std::string& s, std::string_view chars = " ");
 
-    /**
-         * @brief Нормализует литеру исполнения децимального номера (латинские двойники и строчную кириллицу в заглавную кириллицу).
-         * @param rawSuffix Хвостовая строка после отсечения номера и кода документа.
-         * @return Заглавная кириллическая буква в UTF-8 или пустая строка, если символ не является валидной литерой.
-         */
-    static std::string normalizeExecutionSuffix(std::string_view rawSuffix);
+
+
 
 private:
     // Параметры морфологического поиска правого нижнего угла рамки штампа
@@ -459,7 +413,7 @@ private:
     constexpr static size_t kLastDecimalDotIndex{ 4 };     ///< Номер 4-й точки, после которой идут последние 3 цифры.
     constexpr static size_t kLastGroupDigitsCount{ 3 };    ///< Количество цифр в последней группе децимального номера.
     constexpr static size_t kStandardDecimalDigits{ 12 };  ///< Стандартное количество цифр в децимальном номере ЕСКД.
-    constexpr static size_t kUtf8CyrillicCharBytes{ 2 };   ///< Размер одной кириллической буквы в кодировке UTF-8.
+
 
     // Соответствие хвостов номера кодам конструкторских документов (включая типовые ошибки OCR)
     constexpr static std::array<std::pair<std::string_view, pdm::shared::DocumentTypeCode>, 11> kTrailingDocCodes{ {

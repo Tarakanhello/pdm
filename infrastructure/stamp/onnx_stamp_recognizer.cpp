@@ -27,70 +27,10 @@
 #include "stamp_image_preparer.h"
 #include "stamp_text_detector.h"
 #include "stamp_text_recognizer.h"
+#include "stamp_text_utils.h"
 
 namespace pdm::infrastructure
 {
-
-namespace
-{
-
-// Отсеивает фрагменты, которые по сути являются датой, номером или их шумовым
-// огрызком: цифр >= 2 и при этом кириллических букв <= 2. Такие блоки не должны
-// попадать в наименование, даже если OCR выдал в них отдельные кириллические
-// гомоглифы ('О' вместо '0', 'С' вместо '(', 'З' вместо '3' и т.п.).
-static bool isDateOrNumberLike(const std::string& s)
-{
-    int digits{ 0 };
-    int cyrillic{ 0 };
-
-    for (size_t i{ 0 }; i < s.size(); )
-    {
-        const auto c{ static_cast<unsigned char>(s[i]) };
-        if (c < 0x80)
-        {
-            if (std::isdigit(c))
-            {
-                ++digits;
-            }
-            ++i;
-        }
-        else if ((c == 0xD0 || c == 0xD1) && (i + 1) < s.size())
-        {
-            ++cyrillic;
-            i += 2;
-        }
-        else
-        {
-            ++i;
-        }
-    }
-
-    return digits >= 2 && cyrillic <= 2;
-}
-
-// Короткий обрывок, начинающийся с цифры и содержащий кириллицу
-// (например, "0гу", "2отв", "1ов", "3го"), — это, как правило, шум
-// из соседней графы штампа или остаток от линии рамки, а не часть
-// наименования. Осмысленные обозначения ("10ХСНД", "20ХН3А") длиннее
-// и порог не проходят; материал же всё равно отсекается через
-// isStopWord() по маркеру "ГОСТ".
-static bool isMixedDigitLetterJunk(const std::string& s)
-{
-    if (s.size() < 3 || s.size() > 6)
-    {
-        return false;
-    }
-    if (!std::isdigit(static_cast<unsigned char>(s.front())))
-    {
-        return false;
-    }
-    return s.find('\xD0') != std::string::npos ||
-           s.find('\xD1') != std::string::npos;
-}
-
-} // namespace
-
-
 
 void OnnxStampRecognizer::setDebugOutput(const std::filesystem::path& baseDir,
                                          bool saveStamp, bool saveLines)
@@ -118,152 +58,6 @@ void OnnxStampRecognizer::setDebugOutput(const std::filesystem::path& baseDir,
 
 
 
-
-
-std::string OnnxStampRecognizer::normalizeExecutionSuffix(std::string_view rawSuffix)
-{
-    if (rawSuffix.size() == 1)
-    {
-        const char upper{ static_cast<char>(std::toupper(static_cast<unsigned char>(rawSuffix[0]))) };
-
-        // В литере исполнения латинская 'B' соответствует кириллической 'Б', а 'G' или 'R' — 'Г'
-        if (upper == 'B')
-        {
-            return "Б";
-        }
-        if (upper == 'G' || upper == 'R' || upper == 'F' || upper == '?')
-        {
-            return "Г";
-        }
-
-        // Остальные латинские двойники (А, С, Е, Н, К, М, О, Р, Т, Х) берём из единого справочника
-        const std::string_view key{ &upper, 1 };
-        for (const auto& [lat, cyr] : kNameLatinToCyrillic)
-        {
-            if (lat == key && lat != "W")
-            {
-                return std::string(cyr);
-            }
-        }
-
-        return "";
-    }
-
-    // Если это одиночная кириллическая буква в UTF-8 (2 байта) — приводим к заглавному регистру (например, 'г' -> 'Г')
-    if (rawSuffix.size() == kUtf8CyrillicCharBytes && (rawSuffix[0] == '\xD0' || rawSuffix[0] == '\xD1'))
-    {
-        std::string res(rawSuffix.data(), rawSuffix.size());
-        const auto b0{ static_cast<unsigned char>(res[0]) };
-        const auto b1{ static_cast<unsigned char>(res[1]) };
-
-        if (b0 == 0xD0 && b1 >= 0xB0 && b1 <= 0xBF)
-        {
-            // 'а' (D0 B0) .. 'п' (D0 BF) -> 'А' (D0 90) .. 'П' (D0 9F)
-            res[1] = static_cast<char>(b1 - 0x20);
-        }
-        else if (b0 == 0xD1 && b1 >= 0x80 && b1 <= 0x8F)
-        {
-            // 'р' (D1 80) .. 'я' (D1 8F) -> 'Р' (D0 A0) .. 'Я' (D0 AF)
-            res[0] = '\xD0';
-            res[1] = static_cast<char>(b1 + 0x20);
-        }
-        else if (b0 == 0xD1 && b1 == 0x91)
-        {
-            // 'ё' (D1 91) -> 'Ё' (D0 81)
-            res[0] = '\xD0';
-            res[1] = '\x81';
-        }
-        return res;
-    }
-
-    // Поддержка суффиксов вида "/1", "/2" (в имени файла Windows символ '/' заменяется на '-')
-    if (rawSuffix.size() == 2 && rawSuffix[0] == '/' &&
-        std::isdigit(static_cast<unsigned char>(rawSuffix[1])))
-    {
-        return std::string{ '_' } + rawSuffix[1];
-    }
-
-    return "";
-}
-
-
-
-void OnnxStampRecognizer::replaceAll(std::string& s, std::string_view from, std::string_view to)
-{
-    if(from.empty())
-    {
-        return;
-    }
-    size_t pos = 0;
-    while ((pos = s.find(from, pos)) != std::string::npos)
-    {
-        s.replace(pos, from.length(), to);
-        pos += to.length();
-    }
-}
-
-
-
-
-void OnnxStampRecognizer::trimInPlace(std::string& s, std::string_view chars)
-{
-    const size_t first{ s.find_first_not_of(chars) };
-    if (first == std::string::npos)
-    {
-        s.clear();
-        return;
-    }
-
-    const size_t last{ s.find_last_not_of(chars) };
-    s.erase(last + 1);
-    s.erase(0, first);
-}
-
-
-
-
-std::string OnnxStampRecognizer::cleanRussianName(std::string s)
-{
-    for (const auto& [lat, cyr] : kNameLatinToCyrillic)
-    {
-        replaceAll(s, lat, cyr);
-    }
-
-    for (const auto& [typo, fixed] : kNameWordCorrections)
-    {
-        replaceAll(s, typo, fixed);
-    }
-
-    // Заменяем цифру '3' между кириллическими буквами на 'з' (частая ошибка OCR: "Въе3д" -> "Въезд")
-    for(size_t i{ 2 }; i + 2 < s.size(); ++i)
-    {
-        if(s[i] == '3' &&
-            static_cast<unsigned char>(s[i - 2]) >= 0xD0 &&
-            static_cast<unsigned char>(s[i + 1]) >= 0xD0)
-        {
-            s.replace(i, 1, "з");
-        }
-    }
-
-    trimInPlace(s, ".,:;!?*- |\\/[]\"<>");
-
-    // Отсекаем прилипший к вертикальной линии рамки артефакт ('0', '1') в конце кириллического слова
-    while (s.size() > 4 && (s.back() == '0' || s.back() == '1'))
-    {
-        const unsigned char prevByte{ static_cast<unsigned char>(s[s.size() - 2]) };
-        // В UTF-8 второй байт кириллической буквы всегда в диапазоне [0x80..0xBF]
-        if (prevByte >= 0x80 && prevByte <= 0xBF)
-        {
-            s.pop_back();
-        }
-        else
-        {
-            break;
-        }
-    }
-
-    return s;
-}
 
 std::string OnnxStampRecognizer::fixDecimalDigitArtifacts(const std::string& rawText)
 {
@@ -349,7 +143,7 @@ std::string OnnxStampRecognizer::fixDecimalDigitArtifacts(const std::string& raw
 
 pdm::shared::DocumentTypeCode OnnxStampRecognizer::extractTrailingDocCode(std::string& tail)
 {
-    trimInPlace(tail, " .,-");
+    stamp::utils::trimInPlace(tail, " .,-");
 
     for (const auto& [codeStr, codeEnum] : kTrailingDocCodes)
     {
@@ -419,7 +213,7 @@ OnnxStampRecognizer::ParsedNumberInfo OnnxStampRecognizer::parseDecimalAndCode(c
 
     // 2. Извлекаем код документа (СБ, ТУ) из конца хвоста
     info.code = extractTrailingDocCode(tail);
-    trimInPlace(tail, " ");
+    stamp::utils::trimInPlace(tail, " ");
     const size_t spacePos{ tail.find(' ') };
     if(spacePos != std::string::npos)
     {
@@ -427,127 +221,13 @@ OnnxStampRecognizer::ParsedNumberInfo OnnxStampRecognizer::parseDecimalAndCode(c
     }
 
     // 3. Нормализуем литеру исполнения (любую кириллическую букву или латинский двойник)
-    const std::string suffix{ normalizeExecutionSuffix(tail) };
+    const std::string suffix{ stamp::utils::normalizeExecutionSuffix(tail, kNameLatinToCyrillic) };
     if (!suffix.empty())
     {
         info.number += suffix;
     }
 
     return info;
-}
-
-
-
-
-int OnnxStampRecognizer::parseSheetNumber(const std::string& raw, bool isForm2aCell)
-{
-    if(raw.find('A') != std::string::npos || raw.find("А") != std::string::npos ||
-        raw.find("340") != std::string::npos || raw.find("310") != std::string::npos)
-    {
-        return 0;
-    }
-
-    std::string s{ raw };
-    trimInPlace(s, "Il|/ ]");
-
-    // Извлекаем цифры номера листа и восстанавливаем типовые визуальные двойники OCR
-    std::string digits;
-    for(char c : s)
-    {
-        if(std::isdigit(static_cast<unsigned char>(c)))
-        {
-            digits += c;
-        }
-        else if(c == 'O' || c == 'o' || c == 'D')
-        {
-            // Овальные контуры латинских букв часто возникают вместо нуля в двузначных номерах (например, 10, 20)
-            digits += '0';
-        }
-        else if(c == 'B')
-        {
-            // Заглавная латинская 'B' (или кириллическая 'В') — характерный двойник цифры '8' при низком контрасте скана
-            digits += '8';
-        }
-    }
-
-    if(isForm2aCell && digits.size() == 2 && digits.front() == '1' && digits[1] >= '2' && digits[1] <= '9')
-    {
-        digits.erase(digits.begin());
-    }
-    else if(isForm2aCell && digits.size() == 2 && digits.back() == '1' && digits[0] >= '2' && digits[0] <= '9')
-    {
-        digits.pop_back();
-    }
-
-    if(digits.empty())
-    {
-        return 0;
-    }
-
-    try
-    {
-        return std::stoi(digits);
-    }
-    catch (...)
-    {
-        return 0;
-    }
-}
-
-
-
-
-
-bool OnnxStampRecognizer::isStopWord(const std::string& s)
-{
-    // Короткие одиночные заголовки графы «Дата» (проверяем только короткие строки, чтобы не задеть обычные слова)
-    if(s.size() <= 10)
-    {
-        if(s.find("Дата") != std::string::npos  ||
-            s.find("Цата") != std::string::npos ||
-            s.find("Цота") != std::string::npos ||
-            s.find("Лата") != std::string::npos ||
-            s.find("Lота") != std::string::npos ||
-            s.find("Dота") != std::string::npos ||
-            s.find("loma") != std::string::npos ||
-            s.find("lomo") != std::string::npos ||
-            s.find("Дoma") != std::string::npos ||
-            s.find("1ата") != std::string::npos ||
-            s.find("1amа") != std::string::npos ||
-            s.find("1am")  != std::string::npos ||
-            s.find("Лamd") != std::string::npos ||
-            s.find("Латd") != std::string::npos ||
-            s.find("!oma") != std::string::npos ||
-            s.find("lатd") != std::string::npos ||
-            s.find("lamd") != std::string::npos ||
-            s.find("amа]") != std::string::npos ||
-            s.find("dатd") != std::string::npos ||
-            s.find("lата") != std::string::npos ||
-            s.find("отg") != std::string::npos ||
-            s.find("1в.с7Х") != std::string::npos ||
-            s.find("ота") != std::string::npos ||
-            s.find("ДчтгТ") != std::string::npos ||
-            s.find("ДатдІ") != std::string::npos ||
-            s == "ит" || s == "ата" || s == "Аит" || s == "Лит" || s == "ао" || s == "оа")
-        {
-            return true;
-        }
-    }
-
-    return s.find("чертеж") != std::string::npos ||
-           s.find("черпеж") != std::string::npos ||
-           s.find("Копиров") != std::string::npos ||
-           s.find("Копироб") != std::string::npos ||
-           s.find("Копиаов") != std::string::npos ||
-           s.find("Конивоб") != std::string::npos ||
-           s.find("Формат") != std::string::npos  ||
-           s.find("Фопмот") != std::string::npos  ||
-           s.find("Сборочн") != std::string::npos ||
-           s.find("Соорочн") != std::string::npos ||
-           s.find("чертеж") != std::string::npos  ||
-           s.find("ГОСТ") != std::string::npos    ||
-           s.find("Масса") != std::string::npos   ||
-           s.find("Масштаб") != std::string::npos;
 }
 
 
@@ -780,16 +460,16 @@ void OnnxStampRecognizer::extractProductName(const std::vector<stamp::TextBox>& 
             continue;
         }
 
-        std::string cleanedPart{ cleanRussianName(line) };
+        std::string cleanedPart{ stamp::utils::cleanRussianName(line, kNameLatinToCyrillic, kNameWordCorrections) };
 
         detectDocumentCode(cleanedPart, doc.code);
 
-        if (isDateOrNumberLike(cleanedPart))
+        if (stamp::utils::isDateOrNumberLike(cleanedPart))
         {
             continue;
         }
 
-        if (isMixedDigitLetterJunk(cleanedPart))
+        if (stamp::utils::isMixedDigitLetterJunk(cleanedPart))
         {
             continue;
         }
@@ -801,7 +481,7 @@ void OnnxStampRecognizer::extractProductName(const std::vector<stamp::TextBox>& 
         if(!hasCyrillic                                               ||
             cleanedPart.size() < kMinCleanedNameBytes                 ||
             ((numPos.x - bx) > 220.0f && cleanedPart.size() <= 8)     ||
-            isStopWord(cleanedPart))
+            stamp::utils::isStopWord(cleanedPart))
         {
             continue;
         }
@@ -843,22 +523,7 @@ void OnnxStampRecognizer::extractProductName(const std::vector<stamp::TextBox>& 
 
 
 
-bool OnnxStampRecognizer::matchKeywordAndExtractTail(const std::string& text,
-                                                     std::span<const std::string_view> keywords,
-                                                     int& outTrailingNumber)
-{
-    for (const auto kw : keywords)
-    {
-        const size_t pos{ text.find(kw) };
-        if (pos != std::string::npos)
-        {
-            const std::string tail{ text.substr(pos + kw.size()) };
-            outTrailingNumber = parseSheetNumber(tail, false);
-            return true;
-        }
-    }
-    return false;
-}
+
 
 
 
@@ -913,7 +578,7 @@ int OnnxStampRecognizer::recognizeRegionNumber(const cv::Mat& bgrMat,
                        cv::BORDER_CONSTANT, cv::Scalar(255, 255, 255));
 
     const std::string cellText{ textRecognizer.recognizeCrop(paddedCell) };
-    return parseSheetNumber(cellText, isForm2aCell);
+    return stamp::utils::parseSheetNumber(cellText, isForm2aCell);
 }
 
 
@@ -946,7 +611,7 @@ void OnnxStampRecognizer::findSheetHeaders(const std::vector<stamp::TextBox>& bo
             {
                 totalHeaderPos = { bx, by };
                 const std::string tail{ tb.text.substr(pos + kw.size()) };
-                const int inlineTotal{ parseSheetNumber(tail, false) };
+                const int inlineTotal{ stamp::utils::parseSheetNumber(tail, false) };
 
                 if (inlineTotal > 0 && inlineTotal < kMaxReasonableTotalSheets)
                 {
@@ -963,7 +628,7 @@ void OnnxStampRecognizer::findSheetHeaders(const std::vector<stamp::TextBox>& bo
         // 2. В оставшейся (или исходной) строке ищем «Лист» и его цифру
         int inlineSheet{ 0 };
         if (!currentSheetPart.empty() &&
-            matchKeywordAndExtractTail(currentSheetPart, kCurrentSheetKeywords, inlineSheet))
+            stamp::utils::matchKeywordAndExtractTail(currentSheetPart, kCurrentSheetKeywords, inlineSheet))
         {
             sheetHeaderPos = { bx, by };
             if (!sheetFound && inlineSheet > 0 && inlineSheet < kMaxReasonableSheetNumber)
@@ -1005,7 +670,7 @@ std::optional<int> OnnxStampRecognizer::findValueNearHeader(const std::vector<st
 
         if (isBelow || isRight)
         {
-            const int val{ parseSheetNumber(tb.text, isForm2aCell) };
+            const int val{ stamp::utils::parseSheetNumber(tb.text, isForm2aCell) };
             if (val > 0 && val < maxValidValue)
             {
                 return val;
