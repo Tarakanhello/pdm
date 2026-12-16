@@ -19,6 +19,7 @@
 #include "ocr/stamp_text_box.h"
 #include "ocr/stamp_text_recognizer.h"
 #include "ocr/stamp_ocr_engine.h"
+#include "parsing/stamp_form.h"
 
 namespace pdm::infrastructure
 {
@@ -117,15 +118,6 @@ private:
         pdm::shared::DocumentTypeCode code{ pdm::shared::DocumentTypeCode::Unknown };
     };
 
-    /**
-         * @brief Тип формы основной надписи по ГОСТ 2.104.
-         */
-    enum class StampFormType
-    {
-        Form1,  ///< Чертежи и схемы (высота 55 мм, номер в верхней строке).
-        Form2,  ///< Первый лист спецификации и текстовых документов (высота 40 мм).
-        Form2a  ///< Последующие листы чертежей и текстовых документов (высота 15 мм, без наименования).
-    };
 
     std::vector<std::string> loadDictionary(const std::filesystem::path& path) const;
 
@@ -168,13 +160,7 @@ private:
                                                           const cv::Point2f& corner,
                                                           shared::Document& doc);
 
-    /**
-         * @brief Определяет форму основной надписи по положению децимального номера относительно нижнего угла рамки.
-         * @param numY Координата Y верхней границы блока децимального номера.
-         * @param cornerY Координата Y правого нижнего угла рамки штампа.
-         * @return Определённая форма основной надписи: Form1, Form2 или Form2a.
-         */
-    static StampFormType detectStampForm(float numY, float cornerY);
+
 
     /**
          * @brief Извлекает и склеивает многострочное наименование изделия под децимальным номером.
@@ -191,7 +177,7 @@ private:
     static void extractProductName(const std::vector<stamp::TextBox>& boxes,
                                    const cv::Point2f& numPos,
                                    const cv::Point2f& corner,
-                                   StampFormType formType,
+                                   stamp::parsing::StampFormType formType,
                                    shared::Document& doc);
 
 
@@ -212,7 +198,7 @@ private:
     void extractSheetNumbers(const cv::Mat& bgrMat,
                              const std::vector<stamp::TextBox>& boxes,
                              const cv::Point2f& corner,
-                             StampFormType formType,
+                             stamp::parsing::StampFormType formType,
                              shared::Document& doc,
                              stamp::TextRecognizer& textRecognizer);
 
@@ -229,7 +215,7 @@ private:
          */
     void recognizeSheetNumbersInCells(const cv::Mat& bgrMat,
                                       const cv::Point2f& corner,
-                                      StampFormType formType,
+                                      stamp::parsing::StampFormType formType,
                                       const cv::Point2f& sheetHeaderPos,
                                       const cv::Point2f& totalHeaderPos,
                                       bool sheetFound,
@@ -380,9 +366,6 @@ private:
     constexpr static float kNameLeftFromNumPx{ 305.0f };          ///< Макс. сдвиг влево от X номера (отсекает колонку «Дата» при любом сдвиге штампа).
     constexpr static float kNameMaxHeightFromNumPx{ 265.0f };     ///< Макс. высота от Y номера вниз до графы «Материал» (отсекает ГОСТы, сталь и «Лист»).
 
-    // Пороги расстояния от Y децимального номера до нижней линии рамки (corner.y - numPos.y)
-    constexpr static float kForm2aMaxDistFromBottomPx{ 210.0f };  ///< Форма 2а (высота 15 мм, dist ≈ 160..200 px).
-    constexpr static float kForm2MaxDistFromBottomPx{ 390.0f };   ///< Форма 2 (высота 40 мм, dist ≈ 297..367 px).
 
     // Прямые ROI-области ячеек «Лист» и «Листов» относительно правого нижнего угла рамки (corner)
     constexpr static int kForm2aSheetCellOffsetX{ 95 };           ///< Отступ влево от corner.x до ячейки «Лист» на Форме 2а (графа 10 мм).

@@ -392,28 +392,6 @@ std::optional<cv::Point2f> OnnxStampRecognizer::
 
 
 /**
- * Определение формы по вертикальному расстоянию от номера до нижнего угла рамки.
- * Это не отдельное распознавание изображения: метод классифицирует компоновку
- * штампа по уже найденным координатам и выбирает дальнейшие правила извлечения.
- */
-OnnxStampRecognizer::StampFormType OnnxStampRecognizer::detectStampForm(float numY, float cornerY)
-{
-    const float distFromBottom{ cornerY - numY };
-    if(distFromBottom <= kForm2aMaxDistFromBottomPx)
-    {
-        return StampFormType::Form2a;
-    }
-    if(distFromBottom <= kForm2MaxDistFromBottomPx)
-    {
-        return StampFormType::Form2;
-    }
-    return StampFormType::Form1;
-}
-
-
-
-
-/**
  * Извлечение графы наименования. Метод рассматривает только боксы в ожидаемой
  * геометрической области под номером, исправляет типовые OCR-ошибки, отбрасывает
  * служебные надписи и склеивает подходящие строки сверху вниз. Для Form2a
@@ -422,11 +400,11 @@ OnnxStampRecognizer::StampFormType OnnxStampRecognizer::detectStampForm(float nu
 void OnnxStampRecognizer::extractProductName(const std::vector<stamp::TextBox>& boxes,
                                              const cv::Point2f& numPos,
                                              const cv::Point2f& corner,
-                                             StampFormType formType,
+                                             stamp::parsing::StampFormType formType,
                                              shared::Document& doc)
 {
     // На Форме 2а графа наименования по ГОСТ 2.104 отсутствует
-    if(formType == StampFormType::Form2a)
+    if(formType == stamp::parsing::StampFormType::Form2a)
     {
         return;
     }
@@ -717,11 +695,11 @@ void OnnxStampRecognizer::findSheetValuesInBoxes(const std::vector<stamp::TextBo
 void OnnxStampRecognizer::extractSheetNumbers(const cv::Mat& bgrMat,
                                               const std::vector<stamp::TextBox>& boxes,
                                               const cv::Point2f& corner,
-                                              StampFormType formType,
+                                              stamp::parsing::StampFormType formType,
                                               shared::Document& doc,
                                               stamp::TextRecognizer& textRecognizer)
 {
-    const bool isForm2a{ formType == StampFormType::Form2a };
+    const bool isForm2a{ formType == stamp::parsing::StampFormType::Form2a };
 
     cv::Point2f sheetHeaderPos{ kUnsetCoord, kUnsetCoord };
     cv::Point2f totalHeaderPos{ kUnsetCoord, kUnsetCoord };
@@ -754,7 +732,7 @@ void OnnxStampRecognizer::extractSheetNumbers(const cv::Mat& bgrMat,
  */
 void OnnxStampRecognizer::recognizeSheetNumbersInCells(const cv::Mat& bgrMat,
                                                        const cv::Point2f& corner,
-                                                       StampFormType formType,
+                                                       stamp::parsing::StampFormType formType,
                                                        const cv::Point2f& sheetHeaderPos,
                                                        const cv::Point2f& totalHeaderPos,
                                                        bool sheetFound,
@@ -763,7 +741,7 @@ void OnnxStampRecognizer::recognizeSheetNumbersInCells(const cv::Mat& bgrMat,
                                                        stamp::TextRecognizer& textRecognizer)
 {
     constexpr int kDefaultSheetNumber{ 1 };
-    const bool isForm2a{ formType == StampFormType::Form2a };
+    const bool isForm2a{ formType == stamp::parsing::StampFormType::Form2a };
 
     if(!sheetFound)
     {
@@ -803,7 +781,7 @@ void OnnxStampRecognizer::recognizeSheetNumbersInCells(const cv::Mat& bgrMat,
     if(!totalFound && !isForm2a)
     {
         int val{ 0 };
-        if(formType == StampFormType::Form1 && totalHeaderPos.x > 0.0f)
+        if(formType == stamp::parsing::StampFormType::Form1 && totalHeaderPos.x > 0.0f)
         {
             // На Форме 1 цифра общего количества листов стоит справа от слова «Листов»
             const cv::Rect rightRoi{
@@ -895,7 +873,7 @@ std::optional<shared::Document> OnnxStampRecognizer::recognize(const std::filesy
         }
 
         // Этап 6. По положению номера определить компоновку основной надписи.
-        const StampFormType formType{ detectStampForm(numPos->y, cornerPoint.y) };
+        const stamp::parsing::StampFormType formType{ stamp::parsing::detectStampForm(numPos->y, cornerPoint.y) };
 
         // Этапы 7–8. Извлечь наименование и нумерацию листов с учётом выбранной формы.
         extractProductName(boxes, *numPos, cornerPoint, formType, doc);
@@ -909,7 +887,7 @@ std::optional<shared::Document> OnnxStampRecognizer::recognize(const std::filesy
                    doc.totalSheets));
 
         // Этап 9. Номер обязателен всегда; наименование обязательно только для Form1/Form2.
-        if(doc.number.empty() || (formType != StampFormType::Form2a && doc.name.empty()))
+        if(doc.number.empty() || (formType != stamp::parsing::StampFormType::Form2a && doc.name.empty()))
         {
             m_logger.warning("OnnxStampRecognizer::recognize: Failed to parse text.\n");
             return std::nullopt;
