@@ -4,6 +4,32 @@ set(CMAKE_TOOLCHAIN_FILE
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/vcpkg/scripts/buildsystems/vcpkg.cmake"
     CACHE STRING "Vcpkg toolchain file")
 
+# Целевые библиотеки собираются под MinGW 64-bit.
+set(VCPKG_TARGET_TRIPLET "x64-mingw-dynamic"
+    CACHE STRING "Vcpkg target triplet")
+
+# Инструменты, запускаемые непосредственно на Windows.
+set(VCPKG_HOST_TRIPLET "x64-windows"
+    CACHE STRING "Vcpkg host triplet")
+
+# Если Qt Creator передал путь к MinGW-компилятору,
+# добавляем его каталог в PATH для процессов vcpkg.
+# Абсолютный путь к Qt не фиксируется.
+if(WIN32 AND CMAKE_CXX_COMPILER)
+    get_filename_component(
+        PDM_COMPILER_BIN
+        "${CMAKE_CXX_COMPILER}"
+        DIRECTORY
+    )
+
+    set(ENV{PATH} "${PDM_COMPILER_BIN};$ENV{PATH}")
+endif()
+
+# Локальный vcpkg, хранящийся в Git Submodule.
+set(CMAKE_TOOLCHAIN_FILE
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/vcpkg/scripts/buildsystems/vcpkg.cmake"
+    CACHE STRING "Vcpkg toolchain file")
+
 project(pdm LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
