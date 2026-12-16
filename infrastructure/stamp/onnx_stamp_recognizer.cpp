@@ -19,6 +19,7 @@
 
 
 #include "stamp_corner_detector.h"
+#include "stamp_decimal_number_parser.h"
 #include "stamp_image_preparer.h"
 #include "stamp_text_detector.h"
 #include "stamp_text_recognizer.h"
@@ -49,180 +50,6 @@ void OnnxStampRecognizer::setDebugOutput(const std::filesystem::path& baseDir,
         m_debugLinesDir = baseDir / "debug_lines";
         std::filesystem::create_directories(m_debugLinesDir, ec);
     }
-}
-
-
-
-
-std::string OnnxStampRecognizer::fixDecimalDigitArtifacts(const std::string& rawText)
-{
-    static const std::regex kDotSpacesRegex         { R"(\s*\.\s*)" };
-    static const std::regex kColonSeparatorRegex    { R"((\d)\s*[:,;]\s*(\d))" };
-    static const std::regex kDotColonArtifactRegex  { R"(\.:|:\.)" };
-
-    // 1. Нормализуем разделители групп (убираем пробелы у точек, меняем ':' и ';' между цифрами на '.')
-    std::string s{ std::regex_replace(rawText, kDotSpacesRegex, ".") };
-    s = std::regex_replace(s, kColonSeparatorRegex, "$1.$2");
-    s = std::regex_replace(s, kDotColonArtifactRegex, ".");
-
-    if (std::count(s.begin(), s.end(), '.') < kMinDecimalDots)
-    {
-        return s;
-    }
-
-    // 2. Находим границу 5-й группы (3 цифры после 4-й точки), чтобы не исказить букву исполнения и код документа
-    size_t dots{ 0 };
-    size_t afterLastGroup{ 0 };
-    for (size_t i{ 0 }; i < s.size(); ++i)
-    {
-        if (s[i] == '.')
-        {
-            ++dots;
-        }
-        if (dots == kLastDecimalDotIndex)
-        {
-            size_t digitsCount{ 0 };
-            size_t j{ i + 1 };
-            while (j < s.size() && digitsCount < kLastGroupDigitsCount)
-            {
-                if (s[j] != ' ')
-                {
-                    ++digitsCount;
-                }
-                ++j;
-            }
-            afterLastGroup = j;
-            break;
-        }
-    }
-
-    // 3. Заменяем буквенные двойники цифр строго в пределах цифровой части номера
-    const size_t limit{ (afterLastGroup > 0) ? std::min(afterLastGroup, s.size()) : s.size() };
-    size_t digitsSeen{ 0 };
-    for (size_t i{ 0 }; i < limit; ++i)
-    {
-        char& ch{ s[i] };
-        if (std::isdigit(static_cast<unsigned char>(ch)))
-        {
-            ++digitsSeen;
-            continue;
-        }
-        if (afterLastGroup == 0 && digitsSeen >= kStandardDecimalDigits)
-        {
-            break;
-        }
-
-        if (ch == ':' || ch == 'I' || ch == 'l' || ch == 'T' || ch == '!')
-        {
-            ch = '1';
-        }
-        else if (ch == 'O' || ch == 'o' || ch == 'U' || ch == 'D' || ch == 'Q' || ch == 'C' || ch == 'c')
-        {
-            ch = '0';
-        }
-        else if (ch == '$' || ch == 'S')
-        {
-            ch = '5';
-        }
-        else if (ch == 'B')
-        {
-            ch = '8';
-        }
-    }
-
-    return s;
-}
-
-
-
-
-pdm::shared::DocumentTypeCode OnnxStampRecognizer::extractTrailingDocCode(std::string& tail)
-{
-    stamp::utils::trimInPlace(tail, " .,-");
-
-    for (const auto& [codeStr, codeEnum] : kTrailingDocCodes)
-    {
-        if (tail.size() >= codeStr.size() &&
-            tail.compare(tail.size() - codeStr.size(), codeStr.size(), codeStr) == 0)
-        {
-            tail.erase(tail.size() - codeStr.size());
-            while (!tail.empty() && tail.back() == ' ')
-            {
-                tail.pop_back();
-            }
-            return codeEnum;
-        }
-    }
-
-    return pdm::shared::DocumentTypeCode::Unknown;
-}
-
-
-
-
-OnnxStampRecognizer::ParsedNumberInfo OnnxStampRecognizer::parseDecimalAndCode(const std::string& rawText)
-{
-    static const std::regex kBaseNumRegex{ R"((\d{3}\s*\.\s*\d{1,2}\s*\.\s*\d{1,2}\s*\.\s*\d{1,2}\s*\.\s*\d{3}))" };
-    static const std::regex kCompactNumRegex{ R"(([\d\.\s]{12,18}))" };
-    static const std::regex kWhitespaceRegex{ R"(\s+)" };
-
-    ParsedNumberInfo info{};
-    const std::string cleaned{ fixDecimalDigitArtifacts(rawText) };
-    std::smatch match{};
-    std::string tail{};
-
-    if (std::regex_search(cleaned, match, kBaseNumRegex))
-    {
-        // 1а. Стандартный формат с разделительными точками
-        info.number = std::regex_replace(match.str(1), kWhitespaceRegex, "");
-        tail = cleaned.substr(static_cast<size_t>(match.position() + match.length()));
-    }
-    else if (std::regex_search(cleaned, match, kCompactNumRegex))
-    {
-        // 1б. Резервный разбор, если OCR проглотил точки между группами (например, "519.111100.001A")
-        std::string digitsOnly{};
-        for (char c : match.str(1))
-        {
-            if (std::isdigit(static_cast<unsigned char>(c)))
-            {
-                digitsOnly += c;
-            }
-        }
-
-        if (digitsOnly.size() != kStandardDecimalDigits)
-        {
-            return info;
-        }
-
-        info.number = digitsOnly.substr(0, 3) + "." +
-                      digitsOnly.substr(3, 2) + "." +
-                      digitsOnly.substr(5, 2) + "." +
-                      digitsOnly.substr(7, 2) + "." +
-                      digitsOnly.substr(9, 3);
-        tail = cleaned.substr(static_cast<size_t>(match.position() + match.length()));
-    }
-    else
-    {
-        return info;
-    }
-
-    // 2. Извлекаем код документа (СБ, ТУ) из конца хвоста
-    info.code = extractTrailingDocCode(tail);
-    stamp::utils::trimInPlace(tail, " ");
-    const size_t spacePos{ tail.find(' ') };
-    if(spacePos != std::string::npos)
-    {
-        tail.erase(spacePos);
-    }
-
-    // 3. Нормализуем литеру исполнения (любую кириллическую букву или латинский двойник)
-    const std::string suffix{ stamp::utils::normalizeExecutionSuffix(tail, kNameLatinToCyrillic) };
-    if (!suffix.empty())
-    {
-        info.number += suffix;
-    }
-
-    return info;
 }
 
 
@@ -339,53 +166,6 @@ OnnxStampRecognizer::OnnxStampRecognizer(const std::filesystem::path& modelsDir)
         m_logger.error(std::format("[OpenCV-DNN] Init exception: {}\n", e.what()));
         m_initialized = false;
     }
-}
-
-
-
-
-std::optional<cv::Point2f> OnnxStampRecognizer::
-    locateDecimalNumber(const std::vector<stamp::TextBox>& boxes,
-                        const cv::Point2f& corner,
-                        shared::Document& doc)
-{
-    cv::Point2f numPos{ 0.0f, kUnsetCoord };
-
-    // Децимальный номер лежит внутри рамки штампа, левее правой ячейки «Лист» (10 мм)
-    const float minY{ corner.y - kStampMaxHeightPx };
-    const float maxY{ corner.y - kStampBottomEdgeTolPx };
-    const float minX{ corner.x - kStampTotalWidthPx };
-    const float maxX{ corner.x - kForm2aRightColWidthPx };
-
-    for(const auto& tb : boxes)
-    {
-        if(tb.text.empty())
-        {
-            continue;
-        }
-
-        const cv::Point2f& topLeft{ tb.box.front() };
-        if(topLeft.x < minX || topLeft.x > maxX || topLeft.y < minY || topLeft.y > maxY)
-        {
-            continue;
-        }
-
-        const auto parsedNum{ parseDecimalAndCode(tb.text) };
-        if(!parsedNum.number.empty() && topLeft.y > numPos.y)
-        {
-            doc.number = parsedNum.number;
-            doc.code = parsedNum.code;
-            numPos = topLeft;
-        }
-    }
-
-    if(doc.number.empty())
-    {
-        m_logger.warning("OnnxStampRecognizer::locateDecimalNumber: Decimal number not found.\n");
-        return std::nullopt;
-    }
-
-    return numPos;
 }
 
 
@@ -865,8 +645,12 @@ std::optional<shared::Document> OnnxStampRecognizer::recognize(const std::filesy
         doc.sheet = 1;
         doc.totalSheets = 1;
 
+
         // Этап 5. Найти основной децимальный номер и извлечь код документа.
-        const auto numPos{ locateDecimalNumber(boxes, cornerPoint, doc) };
+        stamp::parsing::DecimalNumberParser parser{ kNameLatinToCyrillic, kTrailingDocCodes };
+
+        const auto numPos{ parser.locate(boxes, cornerPoint, doc) };
+
         if(!numPos.has_value())
         {
             return std::nullopt;

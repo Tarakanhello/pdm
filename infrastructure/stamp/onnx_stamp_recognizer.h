@@ -109,15 +109,6 @@ public:
                         bool saveLines = false) override;
 
 private:
-    /**
-         * @brief Результат разбора строки с децимальным номером и кодом документа.
-         */
-    struct ParsedNumberInfo
-    {
-        std::string number;
-        pdm::shared::DocumentTypeCode code{ pdm::shared::DocumentTypeCode::Unknown };
-    };
-
 
     std::vector<std::string> loadDictionary(const std::filesystem::path& path) const;
 
@@ -126,12 +117,7 @@ private:
 
 
 
-    /**
-         * @brief Извлекает децимальный номер, литеру исполнения и код документа из распознанной строки.
-         * @param rawText Исходная строка из блока децимального номера.
-         * @return Структура `ParsedNumberInfo` с очищенным номером и кодом документа.
-         */
-    static ParsedNumberInfo parseDecimalAndCode(const std::string& rawText);
+
 
 
 
@@ -145,20 +131,7 @@ private:
     static void detectDocumentCode(const std::string& text, pdm::shared::DocumentTypeCode& code);
 
 
-    /**
-         * @brief Находит основной децимальный номер документа и заполняет поля `number` и `code` в `doc`.
-         *
-         * @details Если на скане обнаружено несколько обозначений (например, графа «Первичное применение»
-         * вверху рамки и основная надпись внизу), выбирается самый нижний блок с наибольшей координатой Y.
-         *
-         * @param boxes Список распознанных текстовых блоков штампа.
-         * @param corner Координаты правого нижнего угла рамки штампа.
-         * @param doc Заполняемая структура документа.
-         * @return Координаты левого верхнего угла блока номера (`cv::Point2f`) или `std::nullopt`, если номер не найден.
-         */
-    std::optional<cv::Point2f> locateDecimalNumber(const std::vector<stamp::TextBox>& boxes,
-                                                          const cv::Point2f& corner,
-                                                          shared::Document& doc);
+
 
 
 
@@ -274,19 +247,9 @@ private:
                                        bool& totalFound,
                                        shared::Document& doc);
 
-    /**
-         * @brief Нормализует разделители и исправляет OCR-искажения цифр в цифровой части децимального номера.
-         * @param rawText Исходная строка блока децимального номера.
-         * @return Строка с исправленными точками и цифрами до конца 5-й группы включительно.
-         */
-    static std::string fixDecimalDigitArtifacts(const std::string& rawText);
 
-    /**
-         * @brief Извлекает и удаляет код документа (СБ, ТУ и др.) с конца хвостовой части обозначения.
-         * @param tail Изменяемый остаток строки после 12-значного децимального номера.
-         * @return Определённый код документа или `DocumentTypeCode::Unknown`.
-         */
-    static pdm::shared::DocumentTypeCode extractTrailingDocCode(std::string& tail);
+
+
 
     /**
          * @brief Ищет числовое значение в ячейке снизу (Форма 2) или справа (Форма 1) от указанного заголовка.
@@ -319,13 +282,6 @@ private:
     constexpr static size_t kMinRawLineLength{ 2 };                ///< Минимальная длина сырого текстового блока для анализа.
     constexpr static size_t kMinCleanedNameBytes{ 4 };             ///< Минимум 4 байта в UTF-8 (2 кириллических символа, например «Ось»).
 
-    // Геометрические пороги поиска заголовков граф «Лист» и «Листов» относительно децимального номера
-    constexpr static float kUnsetCoord{ -1.0f };                   ///< Маркер ненайденной координаты X или Y.
-    constexpr static float kSheetHeaderMinOffsetX{ 250.0f };       ///< Минимальный сдвиг вправо от номера до граф «Лист»/«Листов».
-    constexpr static float kSheetHeaderTopToleranceY{ 30.0f };     ///< Допуск вверх от Y номера на случай перекоса скана.
-    constexpr static int kMaxReasonableTotalSheets{ 25 };          ///< Верхний предел количества листов для отсечения артефактов OCR.
-    constexpr static int kMaxReasonableSheetNumber{ 100 };         ///< Верхний предел номера текущего листа.
-
     // Геометрические пороги поиска цифр в соседних боксах относительно заголовков «Лист» и «Листов»
     constexpr static float kCellBelowMaxOffsetX{ 60.0f };          ///< Макс. смещение по X при поиске цифры СНИЗУ (Форма 2).
     constexpr static float kCellBelowMinOffsetY{ 12.0f };          ///< Мин. отступ вниз от заголовка до цифры (Форма 2).
@@ -351,15 +307,7 @@ private:
     constexpr static int kMinForm2aCropSizePx{ 15 };               ///< Минимальный размер ячейки Формы 2а в пикселях.
     constexpr static int kMinFallbackForm2aSheet{ 2 };             ///< Минимальный номер листа по умолчанию для Формы 2а.
 
-    // Геометрические пороги поиска полей относительно правого нижнего угла рамки штампа (corner)
-    // В нормализованном кропе 1150x650 (с kCropExpansion = 1.3) масштаб составляет ~4.53 px/мм по ГОСТ 2.104:
-    // полная ширина штампа (185 мм) ≈ 840 px, высота Формы 1 (55 мм) ≈ 250 px, Формы 2 (40 мм) ≈ 180 px, Формы 2а (15 мм) ≈ 70 px.
-    // Геометрические пороги поиска полей относительно правого нижнего угла рамки штампа (corner)
-    constexpr static float kStampTotalWidthPx{ 1100.0f };         ///< Полная ширина штампа 185 мм влево от corner.x (захватывает x=66 на Data005).
-    constexpr static float kStampMaxHeightPx{ 560.0f };           ///< Максимальная высота штампа вверх от нижнего угла.
-    constexpr static float kStampRightColsWidthPx{ 550.0f };      ///< Ширина правой колонки 65 мм (отсекает Лит x=696 и АО 192 ЦЗЖТ x=653).
-    constexpr static float kForm2aRightColWidthPx{ 115.0f };      ///< Ширина ячейки «Лист» 10 мм справа на Форме 2а.
-    constexpr static float kStampBottomEdgeTolPx{ 65.0f };        ///< Отступ от нижней линии рамки (отсекает «Копировал / Формат»).
+
 
     // Геометрические пороги поиска графы «Наименование» (Графа 1 по ГОСТ 2.104)
     // Привязаны к децимальному номеру (numPos), поэтому автоматически следуют за сдвигами штампа на 10–20 мм:
@@ -391,11 +339,14 @@ private:
         "lucm", "Jucm", "Llucm", "ЛиЕТ"
     };
 
-    // Параметры разбора децимального номера по ЕСКД (формат XXX.XX.XX.XX.XXX)
-    constexpr static ptrdiff_t kMinDecimalDots{ 3 };       ///< Минимум 3 точки для признания строки кандидатом в номер.
-    constexpr static size_t kLastDecimalDotIndex{ 4 };     ///< Номер 4-й точки, после которой идут последние 3 цифры.
-    constexpr static size_t kLastGroupDigitsCount{ 3 };    ///< Количество цифр в последней группе децимального номера.
-    constexpr static size_t kStandardDecimalDigits{ 12 };  ///< Стандартное количество цифр в децимальном номере ЕСКД.
+
+    // Таблица замены латинских двойников на кириллицу в наименованиях изделий (здесь 'B' -> 'В')
+    constexpr static auto kNameLatinToCyrillic = std::to_array<std::pair<std::string_view, std::string_view>>({
+        { "A", "А" }, { "B", "В" }, { "C", "С" }, { "E", "Е" }, { "H", "Н" },
+        { "K", "К" }, { "M", "М" }, { "O", "О" }, { "P", "Р" }, { "T", "Т" }, { "X", "Х" }, { "W", "Щ" },
+        { "a", "а" }, { "b", "в" }, { "c", "с" }, { "e", "е" }, { "k", "к" },
+        { "m", "т" }, { "n", "п" }, { "o", "о" }, { "p", "р" }, { "u", "и" }, { "x", "х" }, { "y", "у" }, { "w", "щ" }
+    });
 
 
     // Соответствие хвостов номера кодам конструкторских документов (включая типовые ошибки OCR)
@@ -413,19 +364,16 @@ private:
         { "TY", pdm::shared::DocumentTypeCode::TechnicalSpecifications }
     } };
 
+
+
+
     // Полнотекстовые маркеры кода документа, встречающиеся в графе наименования изделия
     constexpr static std::array<std::pair<std::string_view, pdm::shared::DocumentTypeCode>, 2> kNameDocCodeKeywords{ {
         { "Сборочный", pdm::shared::DocumentTypeCode::AssemblyDrawing },
         { "Технические условия", pdm::shared::DocumentTypeCode::TechnicalSpecifications }
     } };
 
-    // Таблица замены латинских двойников на кириллицу в наименованиях изделий (здесь 'B' -> 'В')
-    constexpr static auto kNameLatinToCyrillic = std::to_array<std::pair<std::string_view, std::string_view>>({
-        { "A", "А" }, { "B", "В" }, { "C", "С" }, { "E", "Е" }, { "H", "Н" },
-        { "K", "К" }, { "M", "М" }, { "O", "О" }, { "P", "Р" }, { "T", "Т" }, { "X", "Х" }, { "W", "Щ" },
-        { "a", "а" }, { "b", "в" }, { "c", "с" }, { "e", "е" }, { "k", "к" },
-        { "m", "т" }, { "n", "п" }, { "o", "о" }, { "p", "р" }, { "u", "и" }, { "x", "х" }, { "y", "у" }, { "w", "щ" }
-    });
+
 
     // Типовые словарные искажения OCR в наименованиях конструкторских документов
     constexpr static auto kNameWordCorrections = std::to_array<std::pair<std::string_view, std::string_view>>({
@@ -543,6 +491,19 @@ private:
         { "Щекd",          "Щека" },
         { "щекd",          "щека" },
     });
+
+    constexpr static float kStampRightColsWidthPx{ 550.0f };      ///< Ширина правой колонки 65 мм (отсекает Лит x=696 и АО 192 ЦЗЖТ x=653).
+    constexpr static float kStampBottomEdgeTolPx{ 65.0f };        ///< Отступ от нижней линии рамки (отсекает «Копировал / Формат»).
+    constexpr static float kSheetHeaderMinOffsetX{ 250.0f };       ///< Минимальный сдвиг вправо от номера до граф «Лист»/«Листов».
+    constexpr static float kSheetHeaderTopToleranceY{ 30.0f };     ///< Допуск вверх от Y номера на случай перекоса скана.
+    constexpr static int  kMaxReasonableTotalSheets{ 25 };         ///< Верхний предел количества листов для отсечения артефактов OCR.
+    constexpr static int  kMaxReasonableSheetNumber{ 100 };        ///< Верхний предел номера текущего листа.
+    constexpr static float kUnsetCoord{ -1.0f };                   ///< Маркер ненайденной координаты X или Y.
+    constexpr static float kStampMaxHeightPx{ 560.0f };           ///< Максимальная высота штампа вверх от нижнего угла.
+
+
+
+
 };
 
 } // namespace pdm::infrastructure
