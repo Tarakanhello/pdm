@@ -36,11 +36,11 @@ std::optional<cv::Point2f> DecimalNumberParser::locate(const std::vector<stamp::
             continue;
         }
 
-        const auto parsedNum{ parse(tb.text) };
-        if(!parsedNum.number.empty() && topLeft.y > numPos.y)
+        const auto [number, code]{ parse(tb.text) };
+        if(!number.empty() && topLeft.y > numPos.y)
         {
-            doc.number = parsedNum.number;
-            doc.code = parsedNum.code;
+            doc.number = number;
+            doc.code = code;
             numPos = topLeft;
         }
     }
@@ -71,7 +71,7 @@ DecimalNumberParser::ParsedNumber DecimalNumberParser::parse(const std::string& 
     if (std::regex_search(cleaned, match, kBaseNumRegex))
     {
         // 1а. Стандартный формат с разделительными точками
-        info.number = std::regex_replace(match.str(1), kWhitespaceRegex, "");
+        info.first = std::regex_replace(match.str(1), kWhitespaceRegex, "");
         tail = cleaned.substr(static_cast<size_t>(match.position() + match.length()));
     }
     else if (std::regex_search(cleaned, match, kCompactNumRegex))
@@ -91,7 +91,7 @@ DecimalNumberParser::ParsedNumber DecimalNumberParser::parse(const std::string& 
             return info;
         }
 
-        info.number = digitsOnly.substr(0, 3) + "." +
+        info.first = digitsOnly.substr(0, 3) + "." +
                       digitsOnly.substr(3, 2) + "." +
                       digitsOnly.substr(5, 2) + "." +
                       digitsOnly.substr(7, 2) + "." +
@@ -104,7 +104,7 @@ DecimalNumberParser::ParsedNumber DecimalNumberParser::parse(const std::string& 
     }
 
     // 2. Извлекаем код документа (СБ, ТУ) из конца хвоста
-    info.code = extractTrailingDocCode(tail);
+    info.second = extractTrailingDocCode(tail);
     stamp::utils::trimInPlace(tail, " ");
     const size_t spacePos{ tail.find(' ') };
     if(spacePos != std::string::npos)
@@ -116,7 +116,7 @@ DecimalNumberParser::ParsedNumber DecimalNumberParser::parse(const std::string& 
     const std::string suffix{ stamp::utils::normalizeExecutionSuffix(tail, m_nameLatinToCyrillic) };
     if (!suffix.empty())
     {
-        info.number += suffix;
+        info.first += suffix;
     }
 
     return info;

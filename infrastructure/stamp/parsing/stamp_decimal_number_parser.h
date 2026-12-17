@@ -21,6 +21,7 @@ namespace pdm::infrastructure::stamp::parsing
 class DecimalNumberParser final
 {
 private:
+    using ParsedNumber = std::pair<std::string, shared::DocumentTypeCode>;
     std::span<const std::pair<std::string_view, std::string_view>> m_nameLatinToCyrillic;
     std::span<const std::pair<std::string_view, pdm::shared::DocumentTypeCode>> m_trailingDocCodes;
 
@@ -64,16 +65,10 @@ public:
     DecimalNumberParser& operator=(const DecimalNumberParser&) = delete;
     DecimalNumberParser& operator=(DecimalNumberParser&&) = delete;
 
-    struct ParsedNumber
-    {
-        std::string number;
-        shared::DocumentTypeCode code{ shared::DocumentTypeCode::Unknown };
-    };
-
     /**
      * @brief Извлекает децимальный номер и код документа из распознанной строки.
      * @param rawText Исходная строка из блока децимального номера.
-     * @return Структура `ParsedNumber` с очищенным номером и кодом документа.
+     * @return std::pair<string, DocumentTypeCode> `ParsedNumber` с очищенным номером и кодом документа.
      */
     ParsedNumber parse(const std::string& rawText) const;
 
